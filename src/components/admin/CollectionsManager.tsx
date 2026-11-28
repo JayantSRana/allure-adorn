@@ -1,14 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
-import { Plus, Pencil, Trash2, Star, X } from 'lucide-react';
+import { Plus, Pencil, Trash2, Star, X, Check } from 'lucide-react';
 import { Collection, Product } from '@/types';
+import { SingleImageUploader } from '@/components/admin/ImageUploader';
+import SafeImage from '@/components/ui/SafeImage';
+import { formatINR } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 const inputCls =
-  'w-full border border-brand-champagne bg-white px-3 py-2 text-sm outline-none focus:border-brand-burgundy';
-const labelCls = 'mb-1 block text-[11px] uppercase tracking-widest text-brand-charcoal/50';
+  'w-full rounded-lg border border-brand-champagne bg-white px-3.5 py-2.5 text-sm outline-none focus:border-brand-burgundy';
+const labelCls = 'mb-1.5 block text-xs font-semibold text-brand-charcoal/80';
 
 export default function CollectionsManager({
   collections,
@@ -18,10 +21,16 @@ export default function CollectionsManager({
   products: Product[];
 }) {
   const router = useRouter();
+  const [items, setItems] = useState<Collection[]>(collections);
   const [editing, setEditing] = useState<Partial<Collection> | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    setItems(collections);
+  }, [collections]);
+
   const save = async (draft: Partial<Collection>) => {
+    if (!draft.name?.trim()) return;
     setBusy(true);
     try {
       const isNew = !draft.id;
@@ -33,7 +42,23 @@ export default function CollectionsManager({
           body: JSON.stringify(draft),
         },
       );
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.collection) {
+        if (isNew) {
+          setItems((prev) => [
+            data.collection,
+            ...prev.map((c) =>
+              data.collection.is_featured ? { ...c, is_featured: false } : c,
+            ),
+          ]);
+        } else {
+          setItems((prev) =>
+            prev.map((c) => {
+              if (c.id === data.collection.id) return data.collection;
+              return data.collection.is_featured ? { ...c, is_featured: false } : c;
+            }),
+          );
+        }
         setEditing(null);
         router.refresh();
       }
@@ -45,6 +70,7 @@ export default function CollectionsManager({
   const remove = async (id: string) => {
     if (!window.confirm('Delete this collection?')) return;
     setBusy(true);
+    setItems((prev) => prev.filter((c) => c.id !== id));
     try {
       await fetch(`/api/admin/collections/${id}`, { method: 'DELETE' });
       router.refresh();
@@ -54,6 +80,9 @@ export default function CollectionsManager({
   };
 
   const feature = async (c: Collection) => {
+    setItems((prev) =>
+      prev.map((x) => ({ ...x, is_featured: x.id === c.id })),
+    );
     await fetch(`/api/admin/collections/${c.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -66,6 +95,7 @@ export default function CollectionsManager({
     <>
       <div className="mb-5 flex justify-end">
         <button
+          type="button"
           onClick={() =>
             setEditing({
               name: '',
@@ -75,51 +105,57 @@ export default function CollectionsManager({
               is_featured: false,
             })
           }
-          className="inline-flex items-center gap-2 bg-brand-burgundy px-4 py-2 text-xs tracking-widest text-white hover:bg-brand-charcoal"
+          className="inline-flex items-center gap-2 rounded-lg bg-brand-burgundy px-5 py-2.5 text-xs font-semibold uppercase tracking-widest text-white shadow-xs hover:bg-brand-charcoal"
         >
           <Plus className="h-4 w-4" /> New Collection
         </button>
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {collections.map((c) => (
-          <div key={c.id} className="border border-brand-champagne bg-white/60">
-            <div className="relative aspect-[16/9] overflow-hidden bg-brand-champagne">
-              {c.hero_image ? (
-                <Image src={c.hero_image} alt={c.name} fill sizes="33vw" className="object-cover" />
-              ) : null}
+        {items.map((c) => (
+          <div
+            key={c.id}
+            className="overflow-hidden rounded-xl border border-brand-champagne bg-white shadow-2xs transition hover:border-brand-gold"
+          >
+            <div className="relative aspect-[16/10] overflow-hidden bg-brand-champagne">
+              <SafeImage src={c.hero_image} alt={c.name} fill sizes="33vw" className="object-cover" />
               {c.is_featured ? (
-                <span className="absolute left-3 top-3 bg-brand-gold px-2 py-0.5 text-[10px] tracking-widest text-white">
-                  FEATURED
+                <span className="absolute left-3 top-3 rounded bg-brand-gold px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-white shadow">
+                  Featured on Home
                 </span>
               ) : null}
             </div>
             <div className="p-4">
-              <h3 className="font-serif text-lg">{c.name}</h3>
-              <p className="mt-1 line-clamp-2 text-xs text-brand-charcoal/55">{c.description}</p>
-              <p className="mt-2 text-xs text-brand-charcoal/45">
-                {c.product_ids.length} product(s){c.season ? ` · ${c.season}` : ''}
+              <h3 className="font-serif text-xl text-brand-charcoal">{c.name}</h3>
+              <p className="mt-1 line-clamp-2 text-xs text-brand-charcoal/60">
+                {c.description || 'No description added yet.'}
               </p>
-              <div className="mt-3 flex items-center gap-2">
+              <p className="mt-2 text-xs font-medium text-brand-gold">
+                {c.product_ids.length} piece(s){c.season ? ` · ${c.season}` : ''}
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 {!c.is_featured ? (
                   <button
+                    type="button"
                     onClick={() => feature(c)}
-                    className="inline-flex items-center gap-1.5 border border-brand-champagne px-2.5 py-1.5 text-[11px] tracking-widest hover:border-brand-gold"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand-champagne px-3 py-1.5 text-xs font-medium hover:border-brand-gold"
                   >
-                    <Star className="h-3 w-3" /> Feature
+                    <Star className="h-3.5 w-3.5 text-brand-gold" /> Set Featured
                   </button>
                 ) : null}
                 <button
+                  type="button"
                   onClick={() => setEditing(c)}
-                  className="inline-flex items-center gap-1.5 border border-brand-champagne px-2.5 py-1.5 text-[11px] tracking-widest hover:border-brand-gold"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand-ivory px-3 py-1.5 text-xs font-semibold text-brand-burgundy hover:bg-brand-burgundy hover:text-white"
                 >
-                  <Pencil className="h-3 w-3" /> Edit
+                  <Pencil className="h-3.5 w-3.5" /> Edit
                 </button>
                 <button
+                  type="button"
                   onClick={() => remove(c.id)}
-                  className="inline-flex items-center gap-1.5 border border-red-200 px-2.5 py-1.5 text-[11px] tracking-widest text-red-600 hover:bg-red-50"
+                  className="ml-auto rounded-lg p-1.5 text-brand-charcoal/40 hover:bg-red-50 hover:text-red-600"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -156,7 +192,8 @@ function CollectionModal({
   onClose: () => void;
   onSave: (c: Partial<Collection>) => void;
 }) {
-  const set = (key: keyof Collection, value: unknown) => onChange({ ...draft, [key]: value });
+  const set = (key: keyof Collection, value: unknown) =>
+    onChange({ ...draft, [key]: value });
   const [filter, setFilter] = useState('');
 
   const filtered = products.filter((p) =>
@@ -164,47 +201,78 @@ function CollectionModal({
   );
 
   return (
-    <div className="fixed inset-0 z-[90] flex justify-end">
-      <div className="absolute inset-0 bg-brand-charcoal/40" onClick={onClose} />
-      <div className="relative flex h-full w-full max-w-xl flex-col overflow-y-auto bg-brand-ivory shadow-2xl">
-        <div className="flex items-center justify-between border-b border-brand-champagne px-5 py-4">
-          <h2 className="font-serif text-xl">{draft.id ? 'Edit Collection' : 'New Collection'}</h2>
-          <button onClick={onClose} aria-label="Close" className="p-1 hover:text-brand-burgundy">
+    <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-stretch sm:justify-end">
+      <div className="absolute inset-0 bg-black/55 backdrop-blur-xs" onClick={onClose} />
+      <div className="relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-brand-ivory shadow-2xl sm:max-h-full sm:max-w-xl sm:rounded-none">
+        <div className="flex items-center justify-between border-b border-brand-champagne bg-white px-5 py-4">
+          <h2 className="font-serif text-2xl">
+            {draft.id ? 'Edit Collection' : 'New Collection'}
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-2">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
-          <div>
-            <label className={labelCls}>Name</label>
-            <input className={inputCls} value={draft.name ?? ''} onChange={(e) => set('name', e.target.value)} />
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          <div className="rounded-xl border border-brand-champagne bg-white p-4">
+            <SingleImageUploader
+              label="Collection Cover Banner"
+              value={draft.hero_image}
+              onChange={(url) => set('hero_image', url)}
+              aspect="landscape"
+            />
           </div>
-          <div>
-            <label className={labelCls}>Description</label>
-            <textarea rows={3} className={inputCls} value={draft.description ?? ''} onChange={(e) => set('description', e.target.value)} />
-          </div>
-          <div>
-            <label className={labelCls}>Hero Image</label>
-            <input className={inputCls} value={draft.hero_image ?? ''} onChange={(e) => set('hero_image', e.target.value)} />
-          </div>
-          <div>
-            <label className={labelCls}>Season</label>
-            <input className={inputCls} value={draft.season ?? ''} onChange={(e) => set('season', e.target.value)} />
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={!!draft.is_featured} onChange={(e) => set('is_featured', e.target.checked)} />
-            Feature on homepage
-          </label>
 
-          <div>
-            <label className={labelCls}>Products ({(draft.product_ids ?? []).length} selected)</label>
+          <div className="space-y-4 rounded-xl border border-brand-champagne bg-white p-4">
+            <div>
+              <label className={labelCls}>Collection Name *</label>
+              <input
+                className={inputCls}
+                placeholder="e.g. The Wedding Edit"
+                value={draft.name ?? ''}
+                onChange={(e) => set('name', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Story / Description</label>
+              <textarea
+                rows={3}
+                className={inputCls}
+                placeholder="Describe the mood and inspiration of this edit…"
+                value={draft.description ?? ''}
+                onChange={(e) => set('description', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Season / Tag (Optional)</label>
+              <input
+                className={inputCls}
+                placeholder="e.g. Festive 2026"
+                value={draft.season ?? ''}
+                onChange={(e) => set('season', e.target.value)}
+              />
+            </div>
+            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-brand-champagne bg-brand-ivory/50 px-3.5 py-2.5 text-sm font-medium">
+              <span>Spotlight as Featured Collection on Homepage</span>
+              <input
+                type="checkbox"
+                checked={!!draft.is_featured}
+                onChange={(e) => set('is_featured', e.target.checked)}
+              />
+            </label>
+          </div>
+
+          <div className="rounded-xl border border-brand-champagne bg-white p-4">
+            <label className={labelCls}>
+              Select Products ({(draft.product_ids ?? []).length} chosen)
+            </label>
             <input
-              className={`${inputCls} mb-2`}
-              placeholder="Filter products…"
+              className={`${inputCls} mb-3`}
+              placeholder="Search products to include…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
-            <div className="max-h-64 overflow-y-auto border border-brand-champagne bg-white/60 p-2">
+            <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
               {filtered.map((p) => {
                 const checked = (draft.product_ids ?? []).includes(p.id);
                 return (
@@ -219,10 +287,28 @@ function CollectionModal({
                           : [...(draft.product_ids ?? []), p.id],
                       )
                     }
-                    className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs ${checked ? 'bg-brand-champagne/60' : 'hover:bg-brand-champagne/30'}`}
+                    className={cn(
+                      'flex items-center gap-2.5 rounded-lg border p-2 text-left text-xs transition',
+                      checked
+                        ? 'border-brand-burgundy bg-brand-burgundy/5'
+                        : 'border-brand-champagne hover:bg-brand-ivory/60',
+                    )}
                   >
-                    <input type="checkbox" checked={checked} readOnly />
-                    {p.name}
+                    <div className="relative h-10 w-9 shrink-0 overflow-hidden rounded bg-brand-champagne">
+                      <SafeImage src={p.images?.[0]} alt="" fill sizes="40px" className="object-cover" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-brand-charcoal">{p.name}</p>
+                      <p className="text-[11px] text-brand-charcoal/50">{formatINR(p.price)}</p>
+                    </div>
+                    <span
+                      className={cn(
+                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-full',
+                        checked ? 'bg-brand-burgundy text-white' : 'border border-brand-champagne',
+                      )}
+                    >
+                      {checked ? <Check className="h-3 w-3" /> : null}
+                    </span>
                   </button>
                 );
               })}
@@ -230,16 +316,21 @@ function CollectionModal({
           </div>
         </div>
 
-        <div className="mt-auto flex items-center justify-between gap-3 border-t border-brand-champagne p-5">
-          <button onClick={onClose} className="text-xs tracking-widest text-brand-charcoal/60 hover:text-brand-charcoal">
-            CANCEL
+        <div className="flex items-center justify-between gap-3 border-t border-brand-champagne bg-white px-5 py-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs font-semibold uppercase tracking-wider text-brand-charcoal/60"
+          >
+            Cancel
           </button>
           <button
+            type="button"
             onClick={() => onSave(draft)}
-            disabled={busy || !draft.name}
-            className="bg-brand-burgundy px-6 py-3 text-xs tracking-widest text-white hover:bg-brand-charcoal disabled:opacity-50"
+            disabled={busy || !draft.name?.trim()}
+            className="rounded-xl bg-brand-burgundy px-6 py-3 text-xs font-semibold uppercase tracking-widest text-white shadow-md hover:bg-brand-charcoal disabled:opacity-50"
           >
-            {busy ? 'SAVING…' : 'SAVE COLLECTION'}
+            {busy ? 'Saving…' : 'Save Collection'}
           </button>
         </div>
       </div>

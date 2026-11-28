@@ -186,6 +186,7 @@ export interface SystemSettings {
   google_sheets_spreadsheet_id?: string;
   google_sheets_spreadsheet_name?: string;
   google_sheets_last_synced?: string;
+  google_sheets_auto_sync?: boolean;
   whatsapp_number?: string;
   instagram_handle?: string;
   announcement_bar_text?: string;

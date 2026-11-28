@@ -2,21 +2,18 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
+import Link from 'next/link';
 import {
   Plus,
   ArrowUp,
   ArrowDown,
   Pencil,
   Trash2,
-  Eye,
-  EyeOff,
   RotateCcw,
-  Upload,
   X,
   Check,
-  LayoutTemplate,
   Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import {
   HomepageSection,
@@ -31,25 +28,105 @@ import {
 } from '@/types';
 import { SECTION_TYPE_LABELS } from '@/lib/seed-sections';
 import { CATEGORY_LABELS, formatINR } from '@/lib/format';
+import { SingleImageUploader } from '@/components/admin/ImageUploader';
+import SafeImage from '@/components/ui/SafeImage';
+import { cn } from '@/lib/utils';
 
 const inputCls =
-  'w-full border border-brand-champagne bg-white px-3 py-2 text-sm outline-none focus:border-brand-burgundy';
-const labelCls =
-  'mb-1 block text-[11px] uppercase tracking-widest text-brand-charcoal/50';
+  'w-full rounded-lg border border-brand-champagne bg-white px-3.5 py-2.5 text-sm text-brand-charcoal outline-none transition focus:border-brand-burgundy';
+const labelCls = 'mb-1.5 block text-xs font-semibold text-brand-charcoal/80';
 
-const SERVICE_ICONS: ServiceIconName[] = [
-  'Globe',
-  'Package',
-  'MousePointerClick',
-  'Headphones',
-  'ShieldCheck',
-  'Sparkles',
-  'Truck',
-  'Heart',
-  'Award',
+const SERVICE_ICONS: { key: ServiceIconName; label: string }[] = [
+  { key: 'Globe', label: 'Globe (Worldwide Shipping)' },
+  { key: 'Package', label: 'Gift Box (Packaging)' },
+  { key: 'Truck', label: 'Delivery Truck' },
+  { key: 'ShieldCheck', label: 'Shield (Anti-Tarnish / Quality)' },
+  { key: 'Sparkles', label: 'Sparkles (Handcrafted)' },
+  { key: 'Headphones', label: 'Headset (Customer Support)' },
+  { key: 'MousePointerClick', label: 'Easy Checkout' },
+  { key: 'Heart', label: 'Heart (Loved by Customers)' },
+  { key: 'Award', label: 'Award Badge' },
+];
+
+const PAGE_DESTINATIONS = [
+  { label: 'Shop All Boutique', href: '/shop' },
+  { label: 'All Jewellery', href: '/shop?category=JEWELLERY' },
+  { label: 'Signature Bangles Page', href: '/bangles' },
+  { label: 'Earrings', href: '/shop?category=EARRINGS' },
+  { label: 'Necklaces', href: '/shop?category=NECKLACES' },
+  { label: 'Rings', href: '/shop?category=RINGS' },
+  { label: 'Navira Home Decor Page', href: '/home-decor' },
+  { label: 'New Arrivals', href: '/shop?filter=new' },
+  { label: 'Best Sellers', href: '/shop?filter=bestsellers' },
+  { label: 'Anti-Tarnish Collection', href: '/shop?filter=anti-tarnish' },
+  { label: 'The Allure Edit', href: '/collections/the-allure-edit' },
+  { label: 'The Wedding Edit', href: '/collections/the-wedding-edit' },
+  { label: 'Festive Edit', href: '/collections/festive-edit' },
+  { label: 'Our Story (About)', href: '/about' },
+  { label: 'Contact Us', href: '/contact' },
 ];
 
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as ProductCategory[];
+
+function LinkSelector({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value?: string;
+  onChange: (href: string) => void;
+}) {
+  const isPreset = PAGE_DESTINATIONS.some((d) => d.href === value);
+  const [customMode, setCustomMode] = useState(!isPreset && Boolean(value));
+
+  return (
+    <div>
+      <label className={labelCls}>{label}</label>
+      <div className="flex gap-2">
+        {!customMode ? (
+          <select
+            className={inputCls}
+            value={isPreset ? value : '/shop'}
+            onChange={(e) => {
+              if (e.target.value === '__custom__') {
+                setCustomMode(true);
+              } else {
+                onChange(e.target.value);
+              }
+            }}
+          >
+            {PAGE_DESTINATIONS.map((d) => (
+              <option key={d.href} value={d.href}>
+                {d.label}
+              </option>
+            ))}
+            <option value="__custom__">Custom link…</option>
+          </select>
+        ) : (
+          <div className="flex w-full gap-1.5">
+            <input
+              className={inputCls}
+              value={value ?? ''}
+              placeholder="/shop or https://..."
+              onChange={(e) => onChange(e.target.value)}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setCustomMode(false);
+                onChange('/shop');
+              }}
+              className="shrink-0 rounded-lg border border-brand-champagne px-2.5 text-xs text-brand-charcoal/60"
+            >
+              List
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function ContentManager({
   initialSections,
@@ -65,52 +142,12 @@ export default function ContentManager({
   const [editing, setEditing] = useState<HomepageSection | null>(null);
   const [addingModal, setAddingModal] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+    setTimeout(() => setToast(null), 2600);
   };
-
-  const uploadImageFile = async (): Promise<string | null> => {
-    return new Promise((resolve) => {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*';
-      input.onchange = async () => {
-        const file = input.files?.[0];
-        if (!file) {
-          resolve(null);
-          return;
-        }
-        setUploading(true);
-        try {
-          const formData = new FormData();
-          formData.append('file', file);
-          const res = await fetch('/api/admin/products/upload', {
-            method: 'POST',
-            body: formData,
-          });
-          const data = await res.json();
-          if (res.ok && data.path) {
-            resolve(data.path);
-          } else {
-            alert(data.error || 'Upload failed');
-            resolve(null);
-          }
-        } catch {
-          alert('Upload failed');
-          resolve(null);
-        } finally {
-          setUploading(false);
-        }
-      };
-      input.click();
-    });
-  };
-
-  /* -------------------- Section List Operations -------------------- */
 
   const moveSection = async (index: number, direction: -1 | 1) => {
     const target = index + direction;
@@ -121,18 +158,13 @@ export default function ContentManager({
     const reordered = next.map((s, idx) => ({ ...s, order: idx }));
     setSections(reordered);
 
-    setBusy(true);
-    try {
-      await fetch('/api/admin/sections', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sections: reordered }),
-      });
-      router.refresh();
-      showToast('Section order updated');
-    } finally {
-      setBusy(false);
-    }
+    await fetch('/api/admin/sections', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sections: reordered }),
+    });
+    router.refresh();
+    showToast('Homepage order saved!');
   };
 
   const toggleSection = async (section: HomepageSection) => {
@@ -142,46 +174,25 @@ export default function ContentManager({
         s.id === section.id ? { ...s, is_enabled: updatedVal } : s,
       ),
     );
-    setBusy(true);
-    try {
-      await fetch(`/api/admin/sections/${section.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_enabled: updatedVal }),
-      });
-      router.refresh();
-      showToast(
-        `${section.title} ${updatedVal ? 'visible on storefront' : 'hidden'}`,
-      );
-    } finally {
-      setBusy(false);
-    }
+    await fetch(`/api/admin/sections/${section.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_enabled: updatedVal }),
+    });
+    router.refresh();
+    showToast(updatedVal ? `"${section.title}" is now visible` : `"${section.title}" hidden`);
   };
 
   const deleteSection = async (section: HomepageSection) => {
-    if (
-      !confirm(
-        `Remove section "${section.title}" from the homepage? You can always add it back later.`,
-      )
-    )
-      return;
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/admin/sections/${section.id}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        setSections((prev) =>
-          prev
-            .filter((s) => s.id !== section.id)
-            .map((s, idx) => ({ ...s, order: idx })),
-        );
-        router.refresh();
-        showToast('Section removed');
-      }
-    } finally {
-      setBusy(false);
-    }
+    if (!window.confirm(`Remove "${section.title}" from the homepage?`)) return;
+    setSections((prev) =>
+      prev
+        .filter((s) => s.id !== section.id)
+        .map((s, idx) => ({ ...s, order: idx })),
+    );
+    await fetch(`/api/admin/sections/${section.id}`, { method: 'DELETE' });
+    router.refresh();
+    showToast('Section removed');
   };
 
   const addSection = async (type: SectionType) => {
@@ -198,7 +209,7 @@ export default function ContentManager({
         setAddingModal(false);
         setEditing(JSON.parse(JSON.stringify(data.section)));
         router.refresh();
-        showToast('New section added');
+        showToast('Section added! Customize it below.');
       }
     } finally {
       setBusy(false);
@@ -206,12 +217,7 @@ export default function ContentManager({
   };
 
   const resetToDefault = async () => {
-    if (
-      !confirm(
-        'Reset all homepage sections and banners back to the original Allure Adorn defaults?',
-      )
-    )
-      return;
+    if (!window.confirm('Restore all homepage sections back to factory defaults?')) return;
     setBusy(true);
     try {
       const res = await fetch('/api/admin/sections', {
@@ -223,7 +229,7 @@ export default function ContentManager({
       if (res.ok && data.sections) {
         setSections(data.sections);
         router.refresh();
-        showToast('Restored default homepage layout');
+        showToast('Restored default layout');
       }
     } finally {
       setBusy(false);
@@ -252,7 +258,7 @@ export default function ContentManager({
         );
         setEditing(null);
         router.refresh();
-        showToast('Section changes saved');
+        showToast('Section saved & synced to Upstash Cloud ☁️✓');
       }
     } finally {
       setBusy(false);
@@ -263,344 +269,293 @@ export default function ContentManager({
     if (!editing) return;
     setEditing({
       ...editing,
-      config: {
-        ...editing.config,
-        ...patch,
-      },
+      config: { ...editing.config, ...patch },
     });
   };
 
-  /* -------------------- Summary Badge Helper -------------------- */
-  const sectionSummary = (s: HomepageSection): string => {
-    switch (s.type) {
-      case 'HERO_SLIDESHOW':
-        return `${s.config.slides?.length || 0} slide(s)`;
-      case 'CATEGORY_SHOWCASE':
-        return `${s.config.category_cards?.length || 0} category card(s)`;
-      case 'SERVICE_STRIP':
-        return `${s.config.service_badges?.length || 0} badge(s)`;
-      case 'INSTAGRAM_FEED':
-        return `${s.config.instagram_images?.length || 0} photo(s)`;
-      case 'NEW_ARRIVALS':
-      case 'BESTSELLERS':
-      case 'HOME_DECOR_SHOWCASE':
-      case 'REVIEWS_SHOWCASE':
-      case 'BRAND_PROMISE':
-        return `Shows up to ${s.config.limit || 4} items`;
-      case 'CUSTOM_PRODUCT_GRID':
-        return s.config.product_ids?.length
-          ? `${s.config.product_ids.length} hand-picked product(s)`
-          : `Category: ${s.config.filter_category || 'JEWELLERY'}`;
-      default:
-        return SECTION_TYPE_LABELS[s.type]?.label || s.type;
-    }
+  const previewThumb = (s: HomepageSection): string | null => {
+    if (s.type === 'HERO_SLIDESHOW') return s.config.slides?.[0]?.image || null;
+    if (s.type === 'CATEGORY_SHOWCASE') return s.config.category_cards?.[0]?.img || null;
+    if (s.type === 'INSTAGRAM_FEED') return s.config.instagram_images?.[0] || null;
+    if (s.config.image) return s.config.image;
+    return null;
   };
 
   return (
-    <div>
+    <div className="space-y-4">
       {/* Top Action Bar */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border border-brand-champagne bg-white p-4">
-        <div className="flex items-center gap-3">
-          <LayoutTemplate className="h-5 w-5 text-brand-burgundy" />
-          <div>
-            <p className="text-sm font-medium text-brand-charcoal">
-              Storefront Layout ({sections.filter((s) => s.is_enabled).length}{' '}
-              active of {sections.length} sections)
-            </p>
-            <p className="text-xs text-brand-charcoal/55">
-              Reorder sections, toggle visibility, or click Customize to edit
-              banners, cards, text & links.
-            </p>
-          </div>
+      <div className="flex flex-col gap-3 rounded-xl border border-brand-champagne bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-brand-charcoal">
+            Homepage Sections ({sections.filter((s) => s.is_enabled).length} visible)
+          </p>
+          <p className="text-xs text-brand-charcoal/55">
+            Turn sections on/off, tap arrows to reorder, or tap Edit to change photos &amp; text.
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/"
+            target="_blank"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-brand-champagne px-3.5 py-2.5 text-xs font-medium text-brand-charcoal hover:border-brand-gold"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-brand-gold" /> Preview Live
+          </Link>
           <button
+            type="button"
             onClick={resetToDefault}
             disabled={busy}
-            className="inline-flex items-center gap-2 border border-brand-champagne px-4 py-2.5 text-xs tracking-widest text-brand-charcoal/70 hover:border-brand-charcoal hover:text-brand-charcoal disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-brand-champagne px-3.5 py-2.5 text-xs font-medium text-brand-charcoal/70 hover:border-brand-charcoal"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> RESET DEFAULTS
+            <RotateCcw className="h-3.5 w-3.5" /> Reset
           </button>
           <button
+            type="button"
             onClick={() => setAddingModal(true)}
             disabled={busy}
-            className="inline-flex items-center gap-2 bg-brand-burgundy px-5 py-2.5 text-xs tracking-widest text-white hover:bg-brand-charcoal disabled:opacity-50"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-burgundy px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white shadow-xs hover:bg-brand-charcoal sm:flex-none"
           >
-            <Plus className="h-4 w-4" /> ADD SECTION
+            <Plus className="h-4 w-4" /> Add Section
           </button>
         </div>
       </div>
 
       {toast ? (
-        <div className="mb-4 flex items-center gap-2 border border-brand-gold bg-brand-champagne/40 px-4 py-2.5 text-xs text-brand-charcoal">
-          <Check className="h-4 w-4 text-brand-burgundy" />
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          <Check className="h-4 w-4 text-emerald-600" />
           <span>{toast}</span>
         </div>
       ) : null}
 
-      {/* Ordered Section List */}
+      {/* Section Cards */}
       <div className="space-y-3">
-        {sections.map((section, idx) => (
-          <div
-            key={section.id}
-            className={`flex flex-col justify-between gap-4 border bg-white p-4 transition sm:flex-row sm:items-center ${
-              section.is_enabled
-                ? 'border-brand-champagne'
-                : 'border-brand-champagne/50 bg-white/50 opacity-65'
-            }`}
-          >
-            <div className="flex items-start gap-4">
-              {/* Reorder Controls */}
-              <div className="flex flex-col items-center gap-1 pt-0.5">
-                <button
-                  onClick={() => moveSection(idx, -1)}
-                  disabled={idx === 0 || busy}
-                  title="Move section up"
-                  className="border border-brand-champagne p-1 text-brand-charcoal/60 hover:border-brand-burgundy hover:text-brand-burgundy disabled:opacity-25"
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-                <span className="text-[10px] font-medium text-brand-charcoal/40">
-                  #{idx + 1}
-                </span>
-                <button
-                  onClick={() => moveSection(idx, 1)}
-                  disabled={idx === sections.length - 1 || busy}
-                  title="Move section down"
-                  className="border border-brand-champagne p-1 text-brand-charcoal/60 hover:border-brand-burgundy hover:text-brand-burgundy disabled:opacity-25"
-                >
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
-              </div>
+        {sections.map((section, idx) => {
+          const thumb = previewThumb(section);
+          return (
+            <div
+              key={section.id}
+              className={cn(
+                'flex flex-col gap-3 rounded-xl border bg-white p-4 shadow-2xs transition sm:flex-row sm:items-center sm:justify-between',
+                section.is_enabled ? 'border-brand-champagne' : 'border-brand-champagne/60 opacity-60',
+              )}
+            >
+              <div className="flex items-center gap-3.5">
+                {/* Up/Down */}
+                <div className="flex flex-col items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => moveSection(idx, -1)}
+                    disabled={idx === 0 || busy}
+                    className="rounded-md border border-brand-champagne p-1.5 text-brand-charcoal/65 hover:border-brand-burgundy disabled:opacity-25"
+                    aria-label="Move up"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveSection(idx, 1)}
+                    disabled={idx === sections.length - 1 || busy}
+                    className="rounded-md border border-brand-champagne p-1.5 text-brand-charcoal/65 hover:border-brand-burgundy disabled:opacity-25"
+                    aria-label="Move down"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
 
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="bg-brand-champagne/60 px-2 py-0.5 text-[10px] uppercase tracking-widest text-brand-burgundy">
+                {/* Optional Visual Preview */}
+                {thumb ? (
+                  <div className="relative hidden h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-brand-champagne sm:block">
+                    <SafeImage src={thumb} alt="" fill sizes="64px" className="object-cover" />
+                  </div>
+                ) : null}
+
+                <div className="min-w-0 flex-1">
+                  <span className="inline-block rounded bg-brand-champagne/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-brand-burgundy">
                     {SECTION_TYPE_LABELS[section.type]?.label || section.type}
                   </span>
-                  <span className="border border-brand-champagne px-2 py-0.5 text-[10px] text-brand-charcoal/60">
-                    {sectionSummary(section)}
-                  </span>
-                  {!section.is_enabled ? (
-                    <span className="bg-brand-charcoal/10 px-2 py-0.5 text-[10px] uppercase tracking-widest text-brand-charcoal/60">
-                      Hidden
-                    </span>
+                  <h3 className="mt-1 truncate font-serif text-xl text-brand-charcoal">
+                    {section.title}
+                  </h3>
+                  {section.subtitle ? (
+                    <p className="truncate text-xs text-brand-charcoal/55">{section.subtitle}</p>
                   ) : null}
                 </div>
-                <h3 className="mt-1.5 font-serif text-xl text-brand-charcoal">
-                  {section.title}
-                </h3>
-                {section.subtitle ? (
-                  <p className="mt-0.5 text-xs text-brand-charcoal/60">
-                    {section.subtitle}
-                  </p>
-                ) : null}
+              </div>
+
+              {/* Controls */}
+              <div className="flex items-center justify-between gap-2 border-t border-brand-champagne/60 pt-3 sm:justify-end sm:border-t-0 sm:pt-0">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-brand-charcoal/75">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section)}
+                    className={cn(
+                      'h-6 w-10 rounded-full transition',
+                      section.is_enabled ? 'bg-brand-burgundy' : 'bg-brand-champagne',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                        section.is_enabled ? 'translate-x-5' : 'translate-x-1',
+                      )}
+                    />
+                  </button>
+                  <span>{section.is_enabled ? 'Visible' : 'Hidden'}</span>
+                </label>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(JSON.parse(JSON.stringify(section)))}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-burgundy px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white hover:bg-brand-charcoal"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteSection(section)}
+                    className="rounded-lg border border-brand-champagne p-2 text-brand-charcoal/45 hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                    aria-label="Delete section"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             </div>
-
-            {/* Section Actions */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => toggleSection(section)}
-                disabled={busy}
-                className={`inline-flex items-center gap-1.5 border px-3 py-2 text-xs tracking-wider transition ${
-                  section.is_enabled
-                    ? 'border-brand-champagne text-brand-charcoal/70 hover:border-brand-charcoal'
-                    : 'border-brand-gold bg-brand-champagne/30 text-brand-burgundy'
-                }`}
-              >
-                {section.is_enabled ? (
-                  <>
-                    <Eye className="h-3.5 w-3.5" /> Visible
-                  </>
-                ) : (
-                  <>
-                    <EyeOff className="h-3.5 w-3.5" /> Hidden
-                  </>
-                )}
-              </button>
-
-              <button
-                onClick={() =>
-                  setEditing(JSON.parse(JSON.stringify(section)))
-                }
-                className="inline-flex items-center gap-1.5 bg-brand-burgundy px-4 py-2 text-xs tracking-widest text-white hover:bg-brand-charcoal"
-              >
-                <Pencil className="h-3.5 w-3.5" /> CUSTOMIZE
-              </button>
-
-              <button
-                onClick={() => deleteSection(section)}
-                disabled={busy}
-                title="Remove section"
-                className="border border-brand-champagne p-2 text-brand-charcoal/40 hover:border-red-700 hover:text-red-700"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* -------------------- ADD SECTION MODAL -------------------- */}
+      {/* ADD SECTION MODAL */}
       {addingModal ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto bg-brand-ivory p-6 shadow-xl">
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/55 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-brand-ivory p-6 shadow-2xl sm:rounded-2xl">
             <div className="mb-4 flex items-center justify-between border-b border-brand-champagne pb-3">
               <div>
-                <h2 className="font-serif text-2xl">Add Website Section</h2>
-                <p className="text-xs text-brand-charcoal/60">
-                  Choose a section block to append to your homepage.
-                </p>
+                <h2 className="font-serif text-2xl">Add a Section to Homepage</h2>
+                <p className="text-xs text-brand-charcoal/60">Tap any block below to add it</p>
               </div>
-              <button
-                onClick={() => setAddingModal(false)}
-                className="p-1 text-brand-charcoal/50 hover:text-brand-charcoal"
-              >
+              <button type="button" onClick={() => setAddingModal(false)} className="rounded-full p-2">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              {(Object.keys(SECTION_TYPE_LABELS) as SectionType[]).map(
-                (type) => {
-                  const info = SECTION_TYPE_LABELS[type];
-                  return (
-                    <button
-                      key={type}
-                      onClick={() => addSection(type)}
-                      disabled={busy}
-                      className="flex flex-col items-start border border-brand-champagne bg-white p-4 text-left transition hover:border-brand-burgundy hover:bg-brand-champagne/20"
-                    >
-                      <span className="flex items-center gap-1.5 font-serif text-lg text-brand-burgundy">
-                        <Sparkles className="h-4 w-4 text-brand-gold" />
-                        {info.label}
-                      </span>
-                      <span className="mt-1 text-xs text-brand-charcoal/65">
-                        {info.description}
-                      </span>
-                    </button>
-                  );
-                },
-              )}
+              {(Object.keys(SECTION_TYPE_LABELS) as SectionType[]).map((type) => {
+                const info = SECTION_TYPE_LABELS[type];
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => addSection(type)}
+                    disabled={busy}
+                    className="flex flex-col items-start rounded-xl border border-brand-champagne bg-white p-4 text-left transition hover:border-brand-burgundy hover:bg-brand-champagne/20"
+                  >
+                    <span className="flex items-center gap-1.5 font-serif text-lg text-brand-burgundy">
+                      <Sparkles className="h-4 w-4 text-brand-gold" />
+                      {info.label}
+                    </span>
+                    <span className="mt-1 text-xs text-brand-charcoal/65">{info.description}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
       ) : null}
 
-      {/* -------------------- EDIT SECTION MODAL -------------------- */}
+      {/* EDIT SECTION DRAWER */}
       {editing ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto bg-brand-ivory p-6 shadow-xl">
-            <div className="mb-6 flex items-center justify-between border-b border-brand-champagne pb-4">
+        <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-stretch sm:justify-end">
+          <div className="absolute inset-0 bg-black/55 backdrop-blur-xs" onClick={() => setEditing(null)} />
+          <div className="relative flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-2xl bg-brand-ivory shadow-2xl sm:max-h-full sm:max-w-2xl sm:rounded-none">
+            <div className="flex items-center justify-between border-b border-brand-champagne bg-white px-5 py-4">
               <div>
-                <span className="text-[10px] uppercase tracking-widest text-brand-gold">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-brand-gold">
                   {SECTION_TYPE_LABELS[editing.type]?.label || editing.type}
                 </span>
-                <h2 className="font-serif text-2xl">
-                  Customize: {editing.title}
-                </h2>
+                <h2 className="font-serif text-2xl">Edit {editing.title}</h2>
               </div>
-              <button
-                onClick={() => setEditing(null)}
-                className="p-1 text-brand-charcoal/50 hover:text-brand-charcoal"
-              >
+              <button type="button" onClick={() => setEditing(null)} className="rounded-full p-2">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Common Section Metadata */}
-            <div className="mb-6 grid gap-4 border border-brand-champagne bg-white p-4 sm:grid-cols-2">
-              <div>
-                <label className={labelCls}>Section Heading / Title</label>
-                <input
-                  className={inputCls}
-                  value={editing.title}
-                  onChange={(e) =>
-                    setEditing({ ...editing, title: e.target.value })
-                  }
-                />
-              </div>
-              <div>
-                <label className={labelCls}>Subtitle (Optional)</label>
-                <input
-                  className={inputCls}
-                  value={editing.subtitle || ''}
-                  onChange={(e) =>
-                    setEditing({ ...editing, subtitle: e.target.value })
-                  }
-                />
-              </div>
-              {['FEATURED_COLLECTION', 'BRAND_PROMISE', 'PROMO_BANNER'].includes(
-                editing.type,
-              ) ? (
-                <div>
-                  <label className={labelCls}>Eyebrow Label (Small Gold Text)</label>
-                  <input
-                    className={inputCls}
-                    value={editing.eyebrow || ''}
-                    onChange={(e) =>
-                      setEditing({ ...editing, eyebrow: e.target.value })
-                    }
-                  />
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Basic Heading */}
+              <div className="space-y-3 rounded-xl border border-brand-champagne bg-white p-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className={labelCls}>Section Heading</label>
+                    <input
+                      className={inputCls}
+                      value={editing.title}
+                      onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Subtitle (Optional)</label>
+                    <input
+                      className={inputCls}
+                      value={editing.subtitle || ''}
+                      onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
+                    />
+                  </div>
                 </div>
-              ) : null}
-              <div className="flex items-end">
-                <label className="flex w-full items-center justify-between border border-brand-champagne bg-brand-ivory/50 px-3 py-2 text-sm">
-                  <span>Show this section on storefront</span>
-                  <input
-                    type="checkbox"
-                    checked={editing.is_enabled}
-                    onChange={(e) =>
-                      setEditing({ ...editing, is_enabled: e.target.checked })
-                    }
-                  />
-                </label>
+                {['FEATURED_COLLECTION', 'BRAND_PROMISE', 'PROMO_BANNER'].includes(editing.type) ? (
+                  <div>
+                    <label className={labelCls}>Small Top Gold Label</label>
+                    <input
+                      className={inputCls}
+                      placeholder="e.g. Featured Collection"
+                      value={editing.eyebrow || ''}
+                      onChange={(e) => setEditing({ ...editing, eyebrow: e.target.value })}
+                    />
+                  </div>
+                ) : null}
               </div>
-            </div>
 
-            {/* ==================== 1. HERO SLIDESHOW EDITOR ==================== */}
-            {editing.type === 'HERO_SLIDESHOW' ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-serif text-lg">
-                    Hero Slides ({editing.config.slides?.length || 0})
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const slides = [...(editing.config.slides || [])];
-                      slides.push({
-                        id: `slide-${Date.now()}`,
-                        image: '/editorial/editorial-2.jpg',
-                        eyebrow: 'New Arrival',
-                        headline: 'New Headline',
-                        sub: 'Describe your new collection or campaign here.',
-                        primary_cta_text: 'SHOP JEWELLERY',
-                        primary_cta_href: '/shop?category=JEWELLERY',
-                        secondary_cta_text: 'EXPLORE BANGLES',
-                        secondary_cta_href: '/bangles',
-                        is_active: true,
-                      });
-                      updateConfig({ slides });
-                    }}
-                    className="inline-flex items-center gap-1.5 bg-brand-burgundy px-3 py-1.5 text-xs tracking-widest text-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> ADD SLIDE
-                  </button>
-                </div>
+              {/* 1. HERO SLIDES */}
+              {editing.type === 'HERO_SLIDESHOW' ? (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-serif text-xl">
+                      Banner Slides ({editing.config.slides?.length || 0})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const slides = [...(editing.config.slides || [])];
+                        slides.push({
+                          id: `slide-${Date.now()}`,
+                          image: '/editorial/editorial-2.jpg',
+                          eyebrow: 'New Arrival',
+                          headline: 'New Season Collection',
+                          sub: 'Handcrafted jewellery & home accents.',
+                          primary_cta_text: 'SHOP NOW',
+                          primary_cta_href: '/shop',
+                          secondary_cta_text: 'BANGLES',
+                          secondary_cta_href: '/bangles',
+                          is_active: true,
+                        });
+                        updateConfig({ slides });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-brand-burgundy px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Slide
+                    </button>
+                  </div>
 
-                {(editing.config.slides || []).map(
-                  (slide: HeroSlideItem, sIdx: number) => (
+                  {(editing.config.slides || []).map((slide: HeroSlideItem, sIdx: number) => (
                     <div
                       key={slide.id || sIdx}
-                      className="border border-brand-champagne bg-white p-4"
+                      className="space-y-3 rounded-xl border border-brand-champagne bg-white p-4"
                     >
-                      <div className="mb-3 flex items-center justify-between border-b border-brand-champagne pb-2">
-                        <span className="text-xs font-medium uppercase tracking-widest text-brand-burgundy">
+                      <div className="flex items-center justify-between border-b border-brand-champagne pb-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-brand-burgundy">
                           Slide #{sIdx + 1}
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             disabled={sIdx === 0}
@@ -610,483 +565,269 @@ export default function ContentManager({
                               slides.splice(sIdx - 1, 0, m);
                               updateConfig({ slides });
                             }}
-                            className="border border-brand-champagne p-1 text-xs disabled:opacity-30"
+                            className="rounded border border-brand-champagne p-1 disabled:opacity-30"
                           >
-                            <ArrowUp className="h-3 w-3" />
+                            <ArrowUp className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            disabled={
-                              sIdx === (editing.config.slides?.length || 1) - 1
-                            }
+                            disabled={sIdx === (editing.config.slides?.length || 1) - 1}
                             onClick={() => {
                               const slides = [...(editing.config.slides || [])];
                               const [m] = slides.splice(sIdx, 1);
                               slides.splice(sIdx + 1, 0, m);
                               updateConfig({ slides });
                             }}
-                            className="border border-brand-champagne p-1 text-xs disabled:opacity-30"
+                            className="rounded border border-brand-champagne p-1 disabled:opacity-30"
                           >
-                            <ArrowDown className="h-3 w-3" />
+                            <ArrowDown className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
                             onClick={() => {
-                              const slides = (
-                                editing.config.slides || []
-                              ).filter((_, i) => i !== sIdx);
+                              const slides = (editing.config.slides || []).filter((_, i) => i !== sIdx);
                               updateConfig({ slides });
                             }}
-                            className="border border-brand-champagne p-1 text-red-700 hover:bg-red-50"
+                            className="rounded border border-red-200 p-1 text-red-600"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
 
-                      <div className="grid gap-4 sm:grid-cols-3">
+                      <SingleImageUploader
+                        label="Slide Background Photo"
+                        value={slide.image}
+                        onChange={(url) => {
+                          const slides = [...(editing.config.slides || [])];
+                          slides[sIdx] = { ...slide, image: url };
+                          updateConfig({ slides });
+                        }}
+                      />
+
+                      <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <div className="relative aspect-[16/10] w-full overflow-hidden border border-brand-champagne bg-brand-champagne">
-                            {slide.image ? (
-                              <Image
-                                src={slide.image}
-                                alt={slide.headline}
-                                fill
-                                sizes="240px"
-                                className="object-cover"
-                              />
-                            ) : null}
-                          </div>
-                          <div className="mt-2 flex gap-2">
-                            <input
-                              className={inputCls}
-                              value={slide.image}
-                              placeholder="/editorial/..."
-                              onChange={(e) => {
-                                const slides = [
-                                  ...(editing.config.slides || []),
-                                ];
-                                slides[sIdx] = {
-                                  ...slide,
-                                  image: e.target.value,
-                                };
-                                updateConfig({ slides });
-                              }}
-                            />
-                            <button
-                              type="button"
-                              disabled={uploading}
-                              onClick={async () => {
-                                const path = await uploadImageFile();
-                                if (path) {
-                                  const slides = [
-                                    ...(editing.config.slides || []),
-                                  ];
-                                  slides[sIdx] = { ...slide, image: path };
-                                  updateConfig({ slides });
-                                }
-                              }}
-                              className="shrink-0 border border-brand-burgundy px-2.5 py-1 text-xs text-brand-burgundy hover:bg-brand-burgundy hover:text-white"
-                              title="Upload image"
-                            >
-                              <Upload className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                          <label className={labelCls}>Small Top Text</label>
+                          <input
+                            className={inputCls}
+                            value={slide.eyebrow}
+                            onChange={(e) => {
+                              const slides = [...(editing.config.slides || [])];
+                              slides[sIdx] = { ...slide, eyebrow: e.target.value };
+                              updateConfig({ slides });
+                            }}
+                          />
                         </div>
-
-                        <div className="space-y-3 sm:col-span-2">
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                              <label className={labelCls}>Eyebrow Text</label>
-                              <input
-                                className={inputCls}
-                                value={slide.eyebrow}
-                                onChange={(e) => {
-                                  const slides = [
-                                    ...(editing.config.slides || []),
-                                  ];
-                                  slides[sIdx] = {
-                                    ...slide,
-                                    eyebrow: e.target.value,
-                                  };
-                                  updateConfig({ slides });
-                                }}
-                              />
-                            </div>
-                            <div>
-                              <label className={labelCls}>Headline</label>
-                              <input
-                                className={inputCls}
-                                value={slide.headline}
-                                onChange={(e) => {
-                                  const slides = [
-                                    ...(editing.config.slides || []),
-                                  ];
-                                  slides[sIdx] = {
-                                    ...slide,
-                                    headline: e.target.value,
-                                  };
-                                  updateConfig({ slides });
-                                }}
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className={labelCls}>Subheadline</label>
-                            <textarea
-                              rows={2}
-                              className={inputCls}
-                              value={slide.sub}
-                              onChange={(e) => {
-                                const slides = [
-                                  ...(editing.config.slides || []),
-                                ];
-                                slides[sIdx] = {
-                                  ...slide,
-                                  sub: e.target.value,
-                                };
-                                updateConfig({ slides });
-                              }}
-                            />
-                          </div>
-
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                              <label className={labelCls}>
-                                Primary Button Text & Link
-                              </label>
-                              <div className="flex gap-2">
-                                <input
-                                  className={inputCls}
-                                  placeholder="SHOP JEWELLERY"
-                                  value={slide.primary_cta_text ?? ''}
-                                  onChange={(e) => {
-                                    const slides = [
-                                      ...(editing.config.slides || []),
-                                    ];
-                                    slides[sIdx] = {
-                                      ...slide,
-                                      primary_cta_text: e.target.value,
-                                    };
-                                    updateConfig({ slides });
-                                  }}
-                                />
-                                <input
-                                  className={inputCls}
-                                  placeholder="/shop"
-                                  value={slide.primary_cta_href ?? ''}
-                                  onChange={(e) => {
-                                    const slides = [
-                                      ...(editing.config.slides || []),
-                                    ];
-                                    slides[sIdx] = {
-                                      ...slide,
-                                      primary_cta_href: e.target.value,
-                                    };
-                                    updateConfig({ slides });
-                                  }}
-                                />
-                              </div>
-                            </div>
-                            <div>
-                              <label className={labelCls}>
-                                Secondary Button Text & Link
-                              </label>
-                              <div className="flex gap-2">
-                                <input
-                                  className={inputCls}
-                                  placeholder="EXPLORE BANGLES"
-                                  value={slide.secondary_cta_text ?? ''}
-                                  onChange={(e) => {
-                                    const slides = [
-                                      ...(editing.config.slides || []),
-                                    ];
-                                    slides[sIdx] = {
-                                      ...slide,
-                                      secondary_cta_text: e.target.value,
-                                    };
-                                    updateConfig({ slides });
-                                  }}
-                                />
-                                <input
-                                  className={inputCls}
-                                  placeholder="/bangles"
-                                  value={slide.secondary_cta_href ?? ''}
-                                  onChange={(e) => {
-                                    const slides = [
-                                      ...(editing.config.slides || []),
-                                    ];
-                                    slides[sIdx] = {
-                                      ...slide,
-                                      secondary_cta_href: e.target.value,
-                                    };
-                                    updateConfig({ slides });
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          </div>
+                        <div>
+                          <label className={labelCls}>Main Headline</label>
+                          <input
+                            className={inputCls}
+                            value={slide.headline}
+                            onChange={(e) => {
+                              const slides = [...(editing.config.slides || [])];
+                              slides[sIdx] = { ...slide, headline: e.target.value };
+                              updateConfig({ slides });
+                            }}
+                          />
                         </div>
+                      </div>
+
+                      <div>
+                        <label className={labelCls}>Subheading</label>
+                        <textarea
+                          rows={2}
+                          className={inputCls}
+                          value={slide.sub}
+                          onChange={(e) => {
+                            const slides = [...(editing.config.slides || [])];
+                            slides[sIdx] = { ...slide, sub: e.target.value };
+                            updateConfig({ slides });
+                          }}
+                        />
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className={labelCls}>Main Button Text</label>
+                          <input
+                            className={inputCls}
+                            value={slide.primary_cta_text ?? 'SHOP JEWELLERY'}
+                            onChange={(e) => {
+                              const slides = [...(editing.config.slides || [])];
+                              slides[sIdx] = { ...slide, primary_cta_text: e.target.value };
+                              updateConfig({ slides });
+                            }}
+                          />
+                        </div>
+                        <LinkSelector
+                          label="Main Button Opens"
+                          value={slide.primary_cta_href || '/shop?category=JEWELLERY'}
+                          onChange={(href) => {
+                            const slides = [...(editing.config.slides || [])];
+                            slides[sIdx] = { ...slide, primary_cta_href: href };
+                            updateConfig({ slides });
+                          }}
+                        />
                       </div>
                     </div>
-                  ),
-                )}
-              </div>
-            ) : null}
-
-            {/* ==================== 2. CATEGORY SHOWCASE EDITOR ==================== */}
-            {editing.type === 'CATEGORY_SHOWCASE' ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-serif text-lg">
-                    Category Cards ({editing.config.category_cards?.length || 0})
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cards = [...(editing.config.category_cards || [])];
-                      cards.push({
-                        id: `cat-${Date.now()}`,
-                        label: 'New Category',
-                        tagline: 'Explore more',
-                        href: '/shop',
-                        img: '/editorial/editorial-3.jpg',
-                        is_active: true,
-                      });
-                      updateConfig({ category_cards: cards });
-                    }}
-                    className="inline-flex items-center gap-1.5 bg-brand-burgundy px-3 py-1.5 text-xs tracking-widest text-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> ADD CARD
-                  </button>
+                  ))}
                 </div>
+              ) : null}
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {(editing.config.category_cards || []).map(
-                    (card: CategoryCardItem, cIdx: number) => (
-                      <div
-                        key={card.id || cIdx}
-                        className="border border-brand-champagne bg-white p-4"
-                      >
-                        <div className="mb-2 flex items-center justify-between">
-                          <span className="text-xs font-medium text-brand-burgundy">
-                            Card #{cIdx + 1}: {card.label}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={cIdx === 0}
-                              onClick={() => {
-                                const cards = [
-                                  ...(editing.config.category_cards || []),
-                                ];
-                                const [m] = cards.splice(cIdx, 1);
-                                cards.splice(cIdx - 1, 0, m);
-                                updateConfig({ category_cards: cards });
-                              }}
-                              className="border border-brand-champagne p-1 disabled:opacity-30"
-                            >
-                              <ArrowUp className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={
-                                cIdx ===
-                                (editing.config.category_cards?.length || 1) - 1
-                              }
-                              onClick={() => {
-                                const cards = [
-                                  ...(editing.config.category_cards || []),
-                                ];
-                                const [m] = cards.splice(cIdx, 1);
-                                cards.splice(cIdx + 1, 0, m);
-                                updateConfig({ category_cards: cards });
-                              }}
-                              className="border border-brand-champagne p-1 disabled:opacity-30"
-                            >
-                              <ArrowDown className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const cards = (
-                                  editing.config.category_cards || []
-                                ).filter((_, i) => i !== cIdx);
-                                updateConfig({ category_cards: cards });
-                              }}
-                              className="border border-brand-champagne p-1 text-red-700"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
+              {/* 2. CATEGORY CARDS */}
+              {editing.type === 'CATEGORY_SHOWCASE' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-serif text-xl">
+                      Category Tiles ({editing.config.category_cards?.length || 0})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cards = [...(editing.config.category_cards || [])];
+                        cards.push({
+                          id: `cat-${Date.now()}`,
+                          label: 'New Category',
+                          tagline: 'Explore more',
+                          href: '/shop',
+                          img: '/editorial/editorial-3.jpg',
+                          is_active: true,
+                        });
+                        updateConfig({ category_cards: cards });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-brand-burgundy px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Tile
+                    </button>
+                  </div>
+
+                  {(editing.config.category_cards || []).map((card: CategoryCardItem, cIdx: number) => (
+                    <div
+                      key={card.id || cIdx}
+                      className="space-y-3 rounded-xl border border-brand-champagne bg-white p-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-brand-burgundy">
+                          Tile #{cIdx + 1}: {card.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cards = (editing.config.category_cards || []).filter((_, i) => i !== cIdx);
+                            updateConfig({ category_cards: cards });
+                          }}
+                          className="text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      <SingleImageUploader
+                        compact
+                        label="Tile Photo"
+                        value={card.img}
+                        onChange={(url) => {
+                          const cards = [...(editing.config.category_cards || [])];
+                          cards[cIdx] = { ...card, img: url };
+                          updateConfig({ category_cards: cards });
+                        }}
+                      />
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className={labelCls}>Title</label>
+                          <input
+                            className={inputCls}
+                            value={card.label}
+                            onChange={(e) => {
+                              const cards = [...(editing.config.category_cards || [])];
+                              cards[cIdx] = { ...card, label: e.target.value };
+                              updateConfig({ category_cards: cards });
+                            }}
+                          />
                         </div>
-
-                        <div className="space-y-2.5">
-                          <div className="flex items-center gap-3">
-                            <div className="relative h-16 w-14 shrink-0 overflow-hidden bg-brand-champagne">
-                              {card.img ? (
-                                <Image
-                                  src={card.img}
-                                  alt={card.label}
-                                  fill
-                                  sizes="60px"
-                                  className="object-cover"
-                                />
-                              ) : null}
-                            </div>
-                            <div className="flex flex-1 gap-1.5">
-                              <input
-                                className={inputCls}
-                                value={card.img}
-                                onChange={(e) => {
-                                  const cards = [
-                                    ...(editing.config.category_cards || []),
-                                  ];
-                                  cards[cIdx] = {
-                                    ...card,
-                                    img: e.target.value,
-                                  };
-                                  updateConfig({ category_cards: cards });
-                                }}
-                              />
-                              <button
-                                type="button"
-                                disabled={uploading}
-                                onClick={async () => {
-                                  const path = await uploadImageFile();
-                                  if (path) {
-                                    const cards = [
-                                      ...(editing.config.category_cards || []),
-                                    ];
-                                    cards[cIdx] = { ...card, img: path };
-                                    updateConfig({ category_cards: cards });
-                                  }
-                                }}
-                                className="border border-brand-burgundy px-2.5 text-brand-burgundy hover:bg-brand-burgundy hover:text-white"
-                              >
-                                <Upload className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label className={labelCls}>Title</label>
-                              <input
-                                className={inputCls}
-                                value={card.label}
-                                onChange={(e) => {
-                                  const cards = [
-                                    ...(editing.config.category_cards || []),
-                                  ];
-                                  cards[cIdx] = {
-                                    ...card,
-                                    label: e.target.value,
-                                  };
-                                  updateConfig({ category_cards: cards });
-                                }}
-                              />
-                            </div>
-                            <div>
-                              <label className={labelCls}>Tagline</label>
-                              <input
-                                className={inputCls}
-                                value={card.tagline}
-                                onChange={(e) => {
-                                  const cards = [
-                                    ...(editing.config.category_cards || []),
-                                  ];
-                                  cards[cIdx] = {
-                                    ...card,
-                                    tagline: e.target.value,
-                                  };
-                                  updateConfig({ category_cards: cards });
-                                }}
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className={labelCls}>Destination URL</label>
-                            <input
-                              className={inputCls}
-                              value={card.href}
-                              onChange={(e) => {
-                                const cards = [
-                                  ...(editing.config.category_cards || []),
-                                ];
-                                cards[cIdx] = {
-                                  ...card,
-                                  href: e.target.value,
-                                };
-                                updateConfig({ category_cards: cards });
-                              }}
-                            />
-                          </div>
+                        <div>
+                          <label className={labelCls}>Short Tagline</label>
+                          <input
+                            className={inputCls}
+                            value={card.tagline}
+                            onChange={(e) => {
+                              const cards = [...(editing.config.category_cards || [])];
+                              cards[cIdx] = { ...card, tagline: e.target.value };
+                              updateConfig({ category_cards: cards });
+                            }}
+                          />
                         </div>
                       </div>
-                    ),
-                  )}
-                </div>
-              </div>
-            ) : null}
 
-            {/* ==================== 3. PRODUCT SHOWCASES (NEW ARRIVALS / BESTSELLERS / HOME DECOR) ==================== */}
-            {['NEW_ARRIVALS', 'BESTSELLERS', 'HOME_DECOR_SHOWCASE'].includes(
-              editing.type,
-            ) ? (
-              <div className="grid gap-4 border border-brand-champagne bg-white p-4 sm:grid-cols-3">
-                <div>
-                  <label className={labelCls}>Number of Products to Show</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={24}
-                    className={inputCls}
-                    value={editing.config.limit ?? 4}
-                    onChange={(e) =>
-                      updateConfig({ limit: Number(e.target.value) || 4 })
-                    }
-                  />
+                      <LinkSelector
+                        label="Opens Page"
+                        value={card.href}
+                        onChange={(href) => {
+                          const cards = [...(editing.config.category_cards || [])];
+                          cards[cIdx] = { ...card, href };
+                          updateConfig({ category_cards: cards });
+                        }}
+                      />
+                    </div>
+                  ))}
                 </div>
-                <div>
-                  <label className={labelCls}>Button / Link Label</label>
-                  <input
-                    className={inputCls}
-                    value={editing.config.cta_text ?? ''}
-                    onChange={(e) => updateConfig({ cta_text: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>Button / Link URL</label>
-                  <input
-                    className={inputCls}
-                    value={editing.config.cta_href ?? ''}
-                    onChange={(e) => updateConfig({ cta_href: e.target.value })}
-                  />
-                </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            {/* ==================== 4. FEATURED COLLECTION EDITOR ==================== */}
-            {editing.type === 'FEATURED_COLLECTION' ? (
-              <div className="space-y-4 border border-brand-champagne bg-white p-4">
-                <div className="grid gap-4 sm:grid-cols-2">
+              {/* 3. PRODUCT ROWS */}
+              {['NEW_ARRIVALS', 'BESTSELLERS', 'HOME_DECOR_SHOWCASE', 'REVIEWS_SHOWCASE'].includes(editing.type) ? (
+                <div className="space-y-3 rounded-xl border border-brand-champagne bg-white p-4">
                   <div>
-                    <label className={labelCls}>Select Linked Collection</label>
+                    <label className={labelCls}>How many items to display?</label>
+                    <div className="flex gap-2">
+                      {[4, 8, 12].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => updateConfig({ limit: n })}
+                          className={cn(
+                            'rounded-lg border px-4 py-2 text-xs font-semibold',
+                            (editing.config.limit || 4) === n
+                              ? 'border-brand-burgundy bg-brand-burgundy text-white'
+                              : 'border-brand-champagne bg-brand-ivory/60',
+                          )}
+                        >
+                          {n} items
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {editing.type !== 'REVIEWS_SHOWCASE' ? (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className={labelCls}>Button Text</label>
+                        <input
+                          className={inputCls}
+                          value={editing.config.cta_text ?? ''}
+                          onChange={(e) => updateConfig({ cta_text: e.target.value })}
+                        />
+                      </div>
+                      <LinkSelector
+                        label="Button Opens"
+                        value={editing.config.cta_href}
+                        onChange={(href) => updateConfig({ cta_href: href })}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* 4. FEATURED COLLECTION */}
+              {editing.type === 'FEATURED_COLLECTION' ? (
+                <div className="space-y-4 rounded-xl border border-brand-champagne bg-white p-4">
+                  <div>
+                    <label className={labelCls}>Which Collection to Spotlight?</label>
                     <select
                       className={inputCls}
                       value={editing.config.collection_id || ''}
-                      onChange={(e) =>
-                        updateConfig({
-                          collection_id: e.target.value || undefined,
-                        })
-                      }
+                      onChange={(e) => updateConfig({ collection_id: e.target.value || undefined })}
                     >
-                      <option value="">
-                        Auto (Use Featured Collection from Collections tab)
-                      </option>
+                      <option value="">Auto (Featured Collection)</option>
                       {collections.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -1094,179 +835,125 @@ export default function ContentManager({
                       ))}
                     </select>
                   </div>
+                  <SingleImageUploader
+                    label="Custom Spotlight Photo (Optional)"
+                    value={editing.config.image}
+                    onChange={(url) => updateConfig({ image: url })}
+                    aspect="portrait"
+                  />
                   <div>
-                    <label className={labelCls}>Override Image (Optional)</label>
-                    <div className="flex gap-2">
-                      <input
-                        className={inputCls}
-                        placeholder="Leave blank to use collection's hero image"
-                        value={editing.config.image || ''}
-                        onChange={(e) =>
-                          updateConfig({ image: e.target.value || undefined })
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const path = await uploadImageFile();
-                          if (path) updateConfig({ image: path });
-                        }}
-                        className="border border-brand-burgundy px-3 text-brand-burgundy hover:bg-brand-burgundy hover:text-white"
-                      >
-                        <Upload className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className={labelCls}>Override Description (Optional)</label>
+                    <label className={labelCls}>Custom Description (Optional)</label>
                     <textarea
                       rows={3}
                       className={inputCls}
-                      placeholder="Leave blank to use collection's description"
+                      placeholder="Leave empty to use collection description"
                       value={editing.config.body_text || ''}
-                      onChange={(e) =>
-                        updateConfig({ body_text: e.target.value || undefined })
-                      }
+                      onChange={(e) => updateConfig({ body_text: e.target.value || undefined })}
                     />
                   </div>
-                  <div className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <label className={labelCls}>CTA Button Label</label>
+                      <label className={labelCls}>Button Text</label>
+                      <input
+                        className={inputCls}
+                        value={editing.config.cta_text || 'EXPLORE THE COLLECTION'}
+                        onChange={(e) => updateConfig({ cta_text: e.target.value })}
+                      />
+                    </div>
+                    <LinkSelector
+                      label="Button Opens"
+                      value={editing.config.cta_href}
+                      onChange={(href) => updateConfig({ cta_href: href })}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {/* 5. BRAND PROMISE / PROMO BANNER */}
+              {['BRAND_PROMISE', 'PROMO_BANNER'].includes(editing.type) ? (
+                <div className="space-y-4 rounded-xl border border-brand-champagne bg-white p-4">
+                  {editing.type === 'PROMO_BANNER' ? (
+                    <>
+                      <div>
+                        <label className={labelCls}>Offer Badge / Coupon Code</label>
+                        <input
+                          className={inputCls}
+                          placeholder="e.g. FESTIVE SALE · FLAT 15% OFF"
+                          value={editing.config.badge_text || ''}
+                          onChange={(e) => updateConfig({ badge_text: e.target.value })}
+                        />
+                      </div>
+                      <SingleImageUploader
+                        label="Banner Photo"
+                        value={editing.config.image}
+                        onChange={(url) => updateConfig({ image: url })}
+                      />
+                    </>
+                  ) : null}
+                  <div>
+                    <label className={labelCls}>Description Text</label>
+                    <textarea
+                      rows={3}
+                      className={inputCls}
+                      value={editing.config.body_text || ''}
+                      onChange={(e) => updateConfig({ body_text: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Colour Style</label>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {(
+                        [
+                          ['burgundy', 'Royal Burgundy'],
+                          ['charcoal', 'Midnight Dark'],
+                          ['champagne', 'Warm Champagne'],
+                          ['ivory', 'Soft Ivory'],
+                        ] as const
+                      ).map(([t, label]) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => updateConfig({ theme: t })}
+                          className={cn(
+                            'rounded-lg border px-3 py-2 text-xs font-medium',
+                            (editing.config.theme || 'burgundy') === t
+                              ? 'border-brand-burgundy bg-brand-burgundy text-white'
+                              : 'border-brand-champagne bg-brand-ivory/50',
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className={labelCls}>Button Text</label>
                       <input
                         className={inputCls}
                         value={editing.config.cta_text || ''}
-                        onChange={(e) =>
-                          updateConfig({ cta_text: e.target.value })
-                        }
+                        onChange={(e) => updateConfig({ cta_text: e.target.value })}
                       />
                     </div>
-                    <div>
-                      <label className={labelCls}>CTA Button Link</label>
-                      <input
-                        className={inputCls}
-                        value={editing.config.cta_href || ''}
-                        onChange={(e) =>
-                          updateConfig({ cta_href: e.target.value })
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {/* ==================== 5. BRAND PROMISE / PROMO BANNER EDITOR ==================== */}
-            {['BRAND_PROMISE', 'PROMO_BANNER'].includes(editing.type) ? (
-              <div className="space-y-4 border border-brand-champagne bg-white p-4">
-                <div>
-                  <label className={labelCls}>Body Copy / Story Text</label>
-                  <textarea
-                    rows={3}
-                    className={inputCls}
-                    value={editing.config.body_text || ''}
-                    onChange={(e) =>
-                      updateConfig({ body_text: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div>
-                    <label className={labelCls}>Button Label</label>
-                    <input
-                      className={inputCls}
-                      value={editing.config.cta_text || ''}
-                      onChange={(e) =>
-                        updateConfig({ cta_text: e.target.value })
-                      }
+                    <LinkSelector
+                      label="Button Opens"
+                      value={editing.config.cta_href}
+                      onChange={(href) => updateConfig({ cta_href: href })}
                     />
                   </div>
-                  <div>
-                    <label className={labelCls}>Button Link URL</label>
-                    <input
-                      className={inputCls}
-                      value={editing.config.cta_href || ''}
-                      onChange={(e) =>
-                        updateConfig({ cta_href: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Background Theme</label>
-                    <select
-                      className={inputCls}
-                      value={editing.config.theme || 'burgundy'}
-                      onChange={(e) =>
-                        updateConfig({
-                          theme: e.target.value as
-                            | 'ivory'
-                            | 'champagne'
-                            | 'burgundy'
-                            | 'charcoal',
-                        })
-                      }
-                    >
-                      <option value="burgundy">Deep Burgundy (Luxury)</option>
-                      <option value="charcoal">Charcoal Dark</option>
-                      <option value="champagne">Warm Champagne</option>
-                      <option value="ivory">Soft Ivory</option>
-                    </select>
-                  </div>
                 </div>
-                {editing.type === 'PROMO_BANNER' ? (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className={labelCls}>
-                        Promo Badge / Offer Code (Optional)
-                      </label>
-                      <input
-                        className={inputCls}
-                        placeholder="e.g. USE CODE: FESTIVE15"
-                        value={editing.config.badge_text || ''}
-                        onChange={(e) =>
-                          updateConfig({ badge_text: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className={labelCls}>Banner Image (Optional)</label>
-                      <div className="flex gap-2">
-                        <input
-                          className={inputCls}
-                          value={editing.config.image || ''}
-                          onChange={(e) =>
-                            updateConfig({ image: e.target.value })
-                          }
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const path = await uploadImageFile();
-                            if (path) updateConfig({ image: path });
-                          }}
-                          className="border border-brand-burgundy px-3 text-brand-burgundy hover:bg-brand-burgundy hover:text-white"
-                        >
-                          <Upload className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+              ) : null}
 
-            {/* ==================== 6. CUSTOM PRODUCT GRID EDITOR ==================== */}
-            {editing.type === 'CUSTOM_PRODUCT_GRID' ? (
-              <div className="space-y-4 border border-brand-champagne bg-white p-4">
-                <div className="grid gap-4 sm:grid-cols-4">
+              {/* 6. CUSTOM PRODUCT GRID */}
+              {editing.type === 'CUSTOM_PRODUCT_GRID' ? (
+                <div className="space-y-4 rounded-xl border border-brand-champagne bg-white p-4">
                   <div>
-                    <label className={labelCls}>Filter By Category</label>
+                    <label className={labelCls}>Show Category</label>
                     <select
                       className={inputCls}
                       value={editing.config.filter_category || 'JEWELLERY'}
                       onChange={(e) =>
-                        updateConfig({
-                          filter_category: e.target.value as ProductCategory,
-                        })
+                        updateConfig({ filter_category: e.target.value as ProductCategory })
                       }
                     >
                       {CATEGORIES.map((c) => (
@@ -1277,328 +964,213 @@ export default function ContentManager({
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Max Products</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      className={inputCls}
-                      value={editing.config.limit ?? 4}
-                      onChange={(e) =>
-                        updateConfig({ limit: Number(e.target.value) || 4 })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>CTA Button Text</label>
-                    <input
-                      className={inputCls}
-                      value={editing.config.cta_text || ''}
-                      onChange={(e) =>
-                        updateConfig({ cta_text: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>CTA Link URL</label>
-                    <input
-                      className={inputCls}
-                      value={editing.config.cta_href || ''}
-                      onChange={(e) =>
-                        updateConfig({ cta_href: e.target.value })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className={labelCls}>
-                    Or Hand-Pick Specific Products (Optional — overrides category
-                    filter when any are checked)
-                  </label>
-                  <div className="mt-2 grid max-h-56 grid-cols-2 gap-2 overflow-y-auto border border-brand-champagne p-3 sm:grid-cols-3">
-                    {products.map((p) => {
-                      const selected = (
-                        editing.config.product_ids || []
-                      ).includes(p.id);
-                      return (
-                        <label
-                          key={p.id}
-                          className={`flex cursor-pointer items-center gap-2 border p-2 text-xs ${
-                            selected
-                              ? 'border-brand-burgundy bg-brand-champagne/30'
-                              : 'border-brand-champagne'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selected}
-                            onChange={(e) => {
-                              const current = editing.config.product_ids || [];
-                              const next = e.target.checked
-                                ? [...current, p.id]
-                                : current.filter((id) => id !== p.id);
+                    <label className={labelCls}>Or Tap Specific Products to Feature</label>
+                    <div className="grid max-h-60 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
+                      {products.map((p) => {
+                        const selected = (editing.config.product_ids || []).includes(p.id);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              const cur = editing.config.product_ids || [];
+                              const next = selected
+                                ? cur.filter((id) => id !== p.id)
+                                : [...cur, p.id];
                               updateConfig({ product_ids: next });
                             }}
+                            className={cn(
+                              'flex items-center gap-2 rounded-lg border p-2 text-left text-xs',
+                              selected
+                                ? 'border-brand-burgundy bg-brand-burgundy/5'
+                                : 'border-brand-champagne',
+                            )}
+                          >
+                            <div className="relative h-9 w-8 shrink-0 overflow-hidden rounded bg-brand-champagne">
+                              <SafeImage src={p.images?.[0]} alt="" fill sizes="32px" className="object-cover" />
+                            </div>
+                            <span className="flex-1 truncate font-medium">{p.name}</span>
+                            <span className="text-[11px] text-brand-charcoal/50">{formatINR(p.price)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* 7. INSTAGRAM GALLERY */}
+              {editing.type === 'INSTAGRAM_FEED' ? (
+                <div className="space-y-4 rounded-xl border border-brand-champagne bg-white p-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className={labelCls}>Instagram Profile Link</label>
+                      <input
+                        className={inputCls}
+                        value={editing.config.instagram_url || ''}
+                        onChange={(e) => updateConfig({ instagram_url: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Button Label</label>
+                      <input
+                        className={inputCls}
+                        value={editing.config.cta_text || 'FOLLOW US'}
+                        onChange={(e) => updateConfig({ cta_text: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <label className={labelCls}>Gallery Photos</label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateConfig({
+                          instagram_images: [
+                            ...(editing.config.instagram_images || []),
+                            '/editorial/editorial-20.jpg',
+                          ],
+                        })
+                      }
+                      className="rounded-lg bg-brand-burgundy px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      + Add Photo Slot
+                    </button>
+                  </div>
+                  <div className="space-y-2.5">
+                    {(editing.config.instagram_images || []).map((imgUrl, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <div className="flex-1">
+                          <SingleImageUploader
+                            compact
+                            label=""
+                            value={imgUrl}
+                            onChange={(url) => {
+                              const imgs = [...(editing.config.instagram_images || [])];
+                              imgs[idx] = url;
+                              updateConfig({ instagram_images: imgs });
+                            }}
                           />
-                          <span className="truncate">{p.name}</span>
-                          <span className="ml-auto text-[10px] text-brand-charcoal/50">
-                            {formatINR(p.price)}
-                          </span>
-                        </label>
-                      );
-                    })}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const imgs = (editing.config.instagram_images || []).filter(
+                              (_, i) => i !== idx,
+                            );
+                            updateConfig({ instagram_images: imgs });
+                          }}
+                          className="rounded-lg border border-red-200 p-2 text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            {/* ==================== 7. INSTAGRAM FEED EDITOR ==================== */}
-            {editing.type === 'INSTAGRAM_FEED' ? (
-              <div className="space-y-4 border border-brand-champagne bg-white p-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className={labelCls}>Instagram Profile URL</label>
-                    <input
-                      className={inputCls}
-                      value={editing.config.instagram_url || ''}
-                      onChange={(e) =>
-                        updateConfig({ instagram_url: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Button Text</label>
-                    <input
-                      className={inputCls}
-                      value={editing.config.cta_text || 'FOLLOW US'}
-                      onChange={(e) =>
-                        updateConfig({ cta_text: e.target.value })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <label className={labelCls}>
-                      Gallery Images (
-                      {editing.config.instagram_images?.length || 0})
-                    </label>
+              {/* 8. SERVICE STRIP */}
+              {editing.type === 'SERVICE_STRIP' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-serif text-xl">Trust Badges</h3>
                     <button
                       type="button"
                       onClick={() => {
-                        const imgs = [
-                          ...(editing.config.instagram_images || []),
-                          '/editorial/editorial-20.jpg',
-                        ];
-                        updateConfig({ instagram_images: imgs });
+                        const badges = [...(editing.config.service_badges || [])];
+                        badges.push({
+                          id: `srv-${Date.now()}`,
+                          icon: 'ShieldCheck',
+                          title: '100% Anti-Tarnish',
+                          text: 'Crafted to keep its lustre',
+                          is_active: true,
+                        });
+                        updateConfig({ service_badges: badges });
                       }}
-                      className="inline-flex items-center gap-1 bg-brand-burgundy px-2.5 py-1 text-[11px] tracking-widest text-white"
+                      className="rounded-lg bg-brand-burgundy px-3 py-1.5 text-xs font-semibold text-white"
                     >
-                      <Plus className="h-3 w-3" /> ADD PHOTO
+                      + Add Badge
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    {(editing.config.instagram_images || []).map(
-                      (imgUrl, idx) => (
-                        <div
-                          key={idx}
-                          className="border border-brand-champagne p-2"
+                  {(editing.config.service_badges || []).map((badge: ServiceBadgeItem, bIdx: number) => (
+                    <div
+                      key={badge.id || bIdx}
+                      className="space-y-2.5 rounded-xl border border-brand-champagne bg-white p-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-brand-burgundy">
+                          Badge #{bIdx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const badges = (editing.config.service_badges || []).filter(
+                              (_, i) => i !== bIdx,
+                            );
+                            updateConfig({ service_badges: badges });
+                          }}
+                          className="text-red-600"
                         >
-                          <div className="relative aspect-square w-full overflow-hidden bg-brand-champagne">
-                            <Image
-                              src={imgUrl}
-                              alt={`Instagram ${idx + 1}`}
-                              fill
-                              sizes="150px"
-                              className="object-cover"
-                            />
-                          </div>
-                          <div className="mt-2 flex gap-1">
-                            <input
-                              className={inputCls}
-                              value={imgUrl}
-                              onChange={(e) => {
-                                const imgs = [
-                                  ...(editing.config.instagram_images || []),
-                                ];
-                                imgs[idx] = e.target.value;
-                                updateConfig({ instagram_images: imgs });
-                              }}
-                            />
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const path = await uploadImageFile();
-                                if (path) {
-                                  const imgs = [
-                                    ...(editing.config.instagram_images || []),
-                                  ];
-                                  imgs[idx] = path;
-                                  updateConfig({ instagram_images: imgs });
-                                }
-                              }}
-                              className="border border-brand-burgundy px-2 text-brand-burgundy"
-                            >
-                              <Upload className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const imgs = (
-                                  editing.config.instagram_images || []
-                                ).filter((_, i) => i !== idx);
-                                updateConfig({ instagram_images: imgs });
-                              }}
-                              className="border border-brand-champagne px-2 text-red-700"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {/* ==================== 8. SERVICE STRIP EDITOR ==================== */}
-            {editing.type === 'SERVICE_STRIP' ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-serif text-lg">
-                    Service & Trust Badges (
-                    {editing.config.service_badges?.length || 0})
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const badges = [
-                        ...(editing.config.service_badges || []),
-                      ];
-                      badges.push({
-                        id: `srv-${Date.now()}`,
-                        icon: 'ShieldCheck',
-                        title: '100% Authentic',
-                        text: 'Handcrafted quality assurance',
-                        is_active: true,
-                      });
-                      updateConfig({ service_badges: badges });
-                    }}
-                    className="inline-flex items-center gap-1.5 bg-brand-burgundy px-3 py-1.5 text-xs tracking-widest text-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> ADD BADGE
-                  </button>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {(editing.config.service_badges || []).map(
-                    (badge: ServiceBadgeItem, bIdx: number) => (
-                      <div
-                        key={badge.id || bIdx}
-                        className="border border-brand-champagne bg-white p-4"
-                      >
-                        <div className="mb-2 flex items-center justify-between">
-                          <span className="text-xs font-medium text-brand-burgundy">
-                            Badge #{bIdx + 1}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const badges = (
-                                editing.config.service_badges || []
-                              ).filter((_, i) => i !== bIdx);
-                              updateConfig({ service_badges: badges });
-                            }}
-                            className="text-red-700"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="space-y-2">
-                          <div>
-                            <label className={labelCls}>Icon</label>
-                            <select
-                              className={inputCls}
-                              value={badge.icon}
-                              onChange={(e) => {
-                                const badges = [
-                                  ...(editing.config.service_badges || []),
-                                ];
-                                badges[bIdx] = {
-                                  ...badge,
-                                  icon: e.target.value as ServiceIconName,
-                                };
-                                updateConfig({ service_badges: badges });
-                              }}
-                            >
-                              {SERVICE_ICONS.map((ic) => (
-                                <option key={ic} value={ic}>
-                                  {ic}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className={labelCls}>Title</label>
-                            <input
-                              className={inputCls}
-                              value={badge.title}
-                              onChange={(e) => {
-                                const badges = [
-                                  ...(editing.config.service_badges || []),
-                                ];
-                                badges[bIdx] = {
-                                  ...badge,
-                                  title: e.target.value,
-                                };
-                                updateConfig({ service_badges: badges });
-                              }}
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>Description</label>
-                            <input
-                              className={inputCls}
-                              value={badge.text}
-                              onChange={(e) => {
-                                const badges = [
-                                  ...(editing.config.service_badges || []),
-                                ];
-                                badges[bIdx] = {
-                                  ...badge,
-                                  text: e.target.value,
-                                };
-                                updateConfig({ service_badges: badges });
-                              }}
-                            />
-                          </div>
-                        </div>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
-                    ),
-                  )}
+                      <select
+                        className={inputCls}
+                        value={badge.icon}
+                        onChange={(e) => {
+                          const badges = [...(editing.config.service_badges || [])];
+                          badges[bIdx] = { ...badge, icon: e.target.value as ServiceIconName };
+                          updateConfig({ service_badges: badges });
+                        }}
+                      >
+                        {SERVICE_ICONS.map((ic) => (
+                          <option key={ic.key} value={ic.key}>
+                            {ic.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className={inputCls}
+                        placeholder="Badge Title"
+                        value={badge.title}
+                        onChange={(e) => {
+                          const badges = [...(editing.config.service_badges || [])];
+                          badges[bIdx] = { ...badge, title: e.target.value };
+                          updateConfig({ service_badges: badges });
+                        }}
+                      />
+                      <input
+                        className={inputCls}
+                        placeholder="Short description"
+                        value={badge.text}
+                        onChange={(e) => {
+                          const badges = [...(editing.config.service_badges || [])];
+                          badges[bIdx] = { ...badge, text: e.target.value };
+                          updateConfig({ service_badges: badges });
+                        }}
+                      />
+                    </div>
+                  ))}
                 </div>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
 
-            {/* Modal Footer */}
-            <div className="mt-6 flex items-center justify-end gap-3 border-t border-brand-champagne pt-4">
+            <div className="flex items-center justify-between gap-3 border-t border-brand-champagne bg-white px-5 py-4">
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="border border-brand-champagne px-5 py-2.5 text-xs tracking-widest text-brand-charcoal/70 hover:border-brand-charcoal"
+                className="text-xs font-semibold uppercase tracking-wider text-brand-charcoal/60"
               >
-                CANCEL
+                Cancel
               </button>
               <button
                 type="button"
                 onClick={saveEditingSection}
                 disabled={busy}
-                className="bg-brand-burgundy px-6 py-2.5 text-xs tracking-widest text-white hover:bg-brand-charcoal disabled:opacity-50"
+                className="rounded-xl bg-brand-burgundy px-6 py-3.5 text-xs font-semibold uppercase tracking-widest text-white shadow-md hover:bg-brand-charcoal disabled:opacity-50"
               >
-                {busy ? 'SAVING…' : 'SAVE SECTION'}
+                {busy ? 'Syncing to Cloud…' : 'Save Changes'}
               </button>
             </div>
           </div>

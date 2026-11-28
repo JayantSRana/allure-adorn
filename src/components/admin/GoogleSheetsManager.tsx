@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   initAuth,
   googleSignIn,
@@ -11,7 +12,6 @@ import { User } from 'firebase/auth';
 import {
   FileSpreadsheet,
   CheckCircle2,
-  RefreshCw,
   ExternalLink,
   Plus,
   Link as LinkIcon,
@@ -21,15 +21,92 @@ import {
   ShoppingBag,
   Gem,
   Mail,
-  ShieldCheck,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Copy,
+  Check,
+  Zap,
 } from 'lucide-react';
 import { Card } from '@/components/admin/ui';
 import { formatDateTime } from '@/lib/format';
+
+const BIDIRECTIONAL_APPS_SCRIPT = `function ensureTabs(ss) {
+  var orders = ss.getSheetByName('Orders') || ss.insertSheet('Orders');
+  if (orders.getLastRow() === 0) {
+    orders.appendRow([
+      'Order #', 'Date Placed (IST)', 'Status', 'Payment Status', 'Payment Method',
+      'Customer Name', 'Phone', 'Email', 'Items Summary', 'Subtotal (₹)',
+      'Discount (₹)', 'Shipping Fee (₹)', 'Total Amount (₹)', 'Courier',
+      'Tracking Number', 'Delivery Address', 'Customer Notes', 'Admin Notes'
+    ]);
+  }
+  var inv = ss.getSheetByName('Products & Inventory') || ss.insertSheet('Products & Inventory');
+  if (inv.getLastRow() === 0) {
+    inv.appendRow([
+      'Product ID', 'Product Name', 'Category', 'Sub Category', 'Price (₹)',
+      'Compare Price (₹)', 'Cost Price (₹)', 'Stock Count', 'Anti-Tarnish',
+      'New Arrival', 'Bestseller', 'Active in Store', 'Material / Finish', 'Short Description'
+    ]);
+  }
+  return { orders: orders, inv: inv };
+}
+
+function doGet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var tabs = ensureTabs(ss);
+  return ContentService.createTextOutput(JSON.stringify({
+    ok: true,
+    orders: tabs.orders.getDataRange().getValues(),
+    inventory: tabs.inv.getDataRange().getValues()
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var tabs = ensureTabs(ss);
+    var data = JSON.parse(e.postData.contents);
+
+    if (data.action === 'sync_inventory' && Array.isArray(data.rows)) {
+      tabs.inv.clearContents();
+      tabs.inv.getRange(1, 1, data.rows.length, data.rows[0].length).setValues(data.rows);
+      return ContentService.createTextOutput(JSON.stringify({ status: 'success' })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    var row = [
+      data.order_number, data.created_at, data.order_status || 'PAID',
+      data.payment_status, data.payment_method, data.customer_name,
+      "'" + data.customer_phone, data.customer_email || '', data.items,
+      data.subtotal, data.discount_amount, data.shipping_fee, data.total_amount,
+      data.courier || '', data.tracking_number || '', data.shipping_address,
+      data.notes || '', data.admin_notes || ''
+    ];
+
+    var values = tabs.orders.getDataRange().getValues();
+    var foundRow = -1;
+    for (var i = 1; i < values.length; i++) {
+      if (String(values[i][0]).trim() === String(data.order_number).trim()) {
+        foundRow = i + 1;
+        break;
+      }
+    }
+    if (foundRow > 0) {
+      tabs.orders.getRange(foundRow, 1, 1, row.length).setValues([row]);
+    } else {
+      tabs.orders.appendRow(row);
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({ status: 'success' })).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: String(err) })).setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
 
 interface SheetsStatus {
   spreadsheet_id: string | null;
   spreadsheet_name: string | null;
   last_synced: string | null;
+  auto_sync: boolean;
   orders_count: number;
   products_count: number;
   messages_count: number;
@@ -37,14 +114,8 @@ interface SheetsStatus {
   webhook_url: string | null;
 }
 
-interface PendingSync {
-  scope: 'all' | 'orders' | 'inventory' | 'inquiries';
-  title: string;
-  description: string;
-  affectedCount: number;
-}
-
 export default function GoogleSheetsManager() {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -56,23 +127,24 @@ export default function GoogleSheetsManager() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Link existing sheet input
   const [linkInput, setLinkInput] = useState('');
   const [showLinkForm, setShowLinkForm] = useState(false);
 
-  // User confirmation dialog state (Mandatory for Workspace mutations)
-  const [pendingConfirm, setPendingConfirm] = useState<PendingSync | null>(null);
+  const [webhookInput, setWebhookInput] = useState('');
+  const [autoSync, setAutoSync] = useState(true);
+  const [showScript, setShowScript] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
 
   const fetchStatus = useCallback(async () => {
     setStatusLoading(true);
     try {
-      const res = await fetch('/api/admin/sheets');
+      const res = await fetch('/api/admin/sheets', { cache: 'no-store' });
       if (res.ok) {
-        const data = await res.json();
+        const data = (await res.json()) as SheetsStatus;
         setStatus(data);
+        setWebhookInput(data.webhook_url || '');
+        setAutoSync(data.auto_sync ?? true);
       }
-    } catch {
-      // ignore
     } finally {
       setStatusLoading(false);
     }
@@ -80,7 +152,6 @@ export default function GoogleSheetsManager() {
 
   useEffect(() => {
     fetchStatus();
-
     const unsubscribe = initAuth(
       (currentUser, currentToken) => {
         setUser(currentUser);
@@ -93,7 +164,6 @@ export default function GoogleSheetsManager() {
         setAuthLoading(false);
       },
     );
-
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
     };
@@ -110,8 +180,7 @@ export default function GoogleSheetsManager() {
         setSuccessMsg(`Signed in as ${res.user.email}`);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(`Sign-in failed: ${msg}`);
+      setErrorMsg(`Sign-in failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoginBusy(false);
     }
@@ -124,6 +193,87 @@ export default function GoogleSheetsManager() {
     setSuccessMsg('Signed out of Google');
   };
 
+  const saveWebhookSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionBusy(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch('/api/admin/sheets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_webhook',
+          webhook_url: webhookInput.trim(),
+          auto_sync: autoSync,
+        }),
+      });
+      if (!res.ok) throw new Error('Failed to save webhook');
+      setSuccessMsg('24/7 Automatic Google Sheets Webhook saved & synced to Upstash Cloud!');
+      await fetchStatus();
+      router.refresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handlePullFromSheets = async () => {
+    setActionBusy(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const currentToken = token || (await getAccessToken());
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (currentToken) headers.Authorization = `Bearer ${currentToken}`;
+
+      const res = await fetch('/api/admin/sheets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'pull' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not pull from Google Sheets');
+
+      const s = data.summary || {};
+      setSuccessMsg(
+        `Synced FROM Google Sheets → Website & Upstash Cloud! (${s.productsUpdated || 0} products updated, ${s.productsCreated || 0} new products imported, ${s.ordersUpdated || 0} orders updated)`,
+      );
+      await fetchStatus();
+      router.refresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Pull failed');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handlePushToSheets = async (scope: 'all' | 'orders' | 'inventory' | 'inquiries') => {
+    setActionBusy(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const currentToken = token || (await getAccessToken());
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (currentToken) headers.Authorization = `Bearer ${currentToken}`;
+
+      const res = await fetch('/api/admin/sheets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'sync', scope }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Push to Sheets failed');
+      setSuccessMsg('Pushed latest store data to Google Sheets!');
+      await fetchStatus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Sync failed');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleCreateNewSheet = async () => {
     if (!token) {
       setErrorMsg('Please sign in with Google first');
@@ -131,7 +281,6 @@ export default function GoogleSheetsManager() {
     }
     setActionBusy(true);
     setErrorMsg(null);
-    setSuccessMsg(null);
     try {
       const res = await fetch('/api/admin/sheets', {
         method: 'POST',
@@ -143,11 +292,10 @@ export default function GoogleSheetsManager() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to create sheet');
-      setSuccessMsg(`Google Sheet created and initialized: "${data.spreadsheet_name}"`);
+      setSuccessMsg(`Created & synced Google Sheet: "${data.spreadsheet_name}"`);
       await fetchStatus();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setActionBusy(false);
     }
@@ -160,10 +308,8 @@ export default function GoogleSheetsManager() {
       return;
     }
     if (!linkInput.trim()) return;
-
     setActionBusy(true);
     setErrorMsg(null);
-    setSuccessMsg(null);
     try {
       const res = await fetch('/api/admin/sheets', {
         method: 'POST',
@@ -175,22 +321,19 @@ export default function GoogleSheetsManager() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to link sheet');
-      setSuccessMsg(`Linked to "${data.spreadsheet_name}"`);
+      setSuccessMsg(`Linked to "${data.spreadsheet_name}" & saved to Upstash Cloud!`);
       setLinkInput('');
       setShowLinkForm(false);
       await fetchStatus();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setActionBusy(false);
     }
   };
 
   const handleUnlink = async () => {
-    if (!window.confirm('Disconnect this Google Sheet from the boutique? The spreadsheet in your Google Drive will not be deleted.')) {
-      return;
-    }
+    if (!window.confirm('Disconnect this Google Sheet from the boutique?')) return;
     setActionBusy(true);
     try {
       await fetch('/api/admin/sheets', {
@@ -205,49 +348,13 @@ export default function GoogleSheetsManager() {
     }
   };
 
-  const executeConfirmedSync = async () => {
-    if (!pendingConfirm) return;
-    const currentToken = token || (await getAccessToken());
-    if (!currentToken) {
-      setErrorMsg('Please sign in with Google to perform sync.');
-      setPendingConfirm(null);
-      return;
-    }
-
-    const targetScope = pendingConfirm.scope;
-    setPendingConfirm(null);
-    setActionBusy(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-
+  const copyAppsScript = async () => {
     try {
-      const res = await fetch('/api/admin/sheets', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${currentToken}`,
-        },
-        body: JSON.stringify({
-          action: 'sync',
-          scope: targetScope,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Sync failed');
-
-      const parts: string[] = [];
-      if (data.results?.orders !== undefined) parts.push(`${data.results.orders} orders`);
-      if (data.results?.inventory !== undefined) parts.push(`${data.results.inventory} inventory items`);
-      if (data.results?.inquiries !== undefined) parts.push(`${data.results.inquiries} inquiries & subscribers`);
-
-      setSuccessMsg(`Synchronized successfully to Google Sheets (${parts.join(', ')})!`);
-      await fetchStatus();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(msg);
-    } finally {
-      setActionBusy(false);
+      await navigator.clipboard.writeText(BIDIRECTIONAL_APPS_SCRIPT);
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 2500);
+    } catch {
+      // ignore
     }
   };
 
@@ -257,69 +364,165 @@ export default function GoogleSheetsManager() {
 
   return (
     <div className="space-y-6">
-      {/* Messages */}
-      {errorMsg && (
-        <div className="flex items-center gap-3 border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+      {errorMsg ? (
+        <div className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-800">
           <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
           <p className="flex-1">{errorMsg}</p>
-          <button onClick={() => setErrorMsg(null)} className="text-xs uppercase tracking-wider font-semibold">
-            Dismiss
-          </button>
+          <button onClick={() => setErrorMsg(null)}>Dismiss</button>
         </div>
-      )}
+      ) : null}
 
-      {successMsg && (
-        <div className="flex items-center gap-3 border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+      {successMsg ? (
+        <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-800">
           <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
           <p className="flex-1">{successMsg}</p>
-          <button onClick={() => setSuccessMsg(null)} className="text-xs uppercase tracking-wider font-semibold">
-            Dismiss
-          </button>
+          <button onClick={() => setSuccessMsg(null)}>Dismiss</button>
         </div>
-      )}
+      ) : null}
 
-      {/* Step 1: Google Account Connection */}
-      <Card>
+      {/* QUICK TWO-WAY SYNC BAR */}
+      <Card className="rounded-xl bg-white">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div>
+            <h2 className="font-serif text-2xl text-brand-charcoal">
+              Two-Way Google Sheets Bridge
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-brand-charcoal/65">
+              • <strong>Orders → Sheets:</strong> Every checkout &amp; order update pushes automatically to Google Sheets.<br />
+              • <strong>Sheets → Website:</strong> Price, stock, new product rows &amp; tracking edits in Sheets sync back into your website &amp; Upstash Cloud.
+            </p>
+            {status?.last_synced ? (
+              <p className="mt-2 text-[11px] font-medium text-emerald-700">
+                Last synced: {formatDateTime(status.last_synced)}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              disabled={actionBusy}
+              onClick={handlePullFromSheets}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-burgundy px-5 py-3 text-xs font-semibold uppercase tracking-wider text-white shadow-sm hover:bg-brand-charcoal disabled:opacity-50 sm:flex-none"
+            >
+              <ArrowDownToLine className="h-4 w-4 text-brand-gold" />
+              {actionBusy ? 'Syncing…' : 'Pull FROM Sheets to Site'}
+            </button>
+            <button
+              type="button"
+              disabled={actionBusy}
+              onClick={() => handlePushToSheets('all')}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-brand-burgundy bg-white px-5 py-3 text-xs font-semibold uppercase tracking-wider text-brand-burgundy hover:bg-brand-burgundy hover:text-white disabled:opacity-50 sm:flex-none"
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+              Push Site to Sheets
+            </button>
+          </div>
+        </div>
+      </Card>
+
+      {/* OPTION A: 24/7 AUTOMATIC APPS SCRIPT WEBHOOK (NO GOOGLE POPUP NEEDED!) */}
+      <Card className="rounded-xl bg-white">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-gold/15 text-brand-burgundy">
+            <Zap className="h-5 w-5" />
+          </div>
+          <div className="flex-1">
+            <h3 className="font-serif text-xl text-brand-charcoal">
+              24/7 Automatic Live Order &amp; Sheet Sync (Recommended)
+            </h3>
+            <p className="mt-1 text-xs text-brand-charcoal/65">
+              Paste your Google Apps Script Web App URL below so new customer orders
+              appear in your Google Sheet instantly 24/7 — even when you are logged out —
+              and sheet edits sync back automatically.
+            </p>
+
+            <form onSubmit={saveWebhookSettings} className="mt-4 space-y-3">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  value={webhookInput}
+                  onChange={(e) => setWebhookInput(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                  className="flex-1 rounded-lg border border-brand-champagne bg-white px-3.5 py-2.5 text-sm outline-none focus:border-brand-burgundy"
+                />
+                <button
+                  type="submit"
+                  disabled={actionBusy}
+                  className="rounded-lg bg-brand-burgundy px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-brand-charcoal disabled:opacity-50"
+                >
+                  Save &amp; Sync Cloud
+                </button>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-brand-charcoal/75">
+                <input
+                  type="checkbox"
+                  checked={autoSync}
+                  onChange={(e) => setAutoSync(e.target.checked)}
+                />
+                Automatically sync product prices, stock &amp; order tracking from Google Sheets every minute
+              </label>
+            </form>
+
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => setShowScript((v) => !v)}
+                className="text-xs font-semibold text-brand-burgundy underline underline-offset-4"
+              >
+                {showScript ? 'Hide 2-Way Apps Script Code' : 'Get 2-Way Google Apps Script Code (1-Click Copy)'}
+              </button>
+
+              {showScript ? (
+                <div className="mt-3 rounded-xl border border-brand-champagne bg-brand-ivory/60 p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-medium text-brand-charcoal/75">
+                      In your Google Sheet: Extensions → Apps Script → Paste &amp; Deploy as Web App (Access: Anyone)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={copyAppsScript}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-brand-burgundy px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      {copiedScript ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedScript ? 'Copied!' : 'Copy Script'}
+                    </button>
+                  </div>
+                  <pre className="max-h-56 overflow-auto rounded-lg bg-brand-charcoal p-3 text-[11px] text-brand-ivory">
+                    {BIDIRECTIONAL_APPS_SCRIPT}
+                  </pre>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* OPTION B: GOOGLE ACCOUNT OAUTH SPREADSHEET GENERATOR */}
+      <Card className="rounded-xl bg-white">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-gold/20 text-xs font-semibold text-brand-burgundy">
-                1
-              </span>
-              <h2 className="font-serif text-xl">Google Workspace Account</h2>
-            </div>
+            <h2 className="font-serif text-xl">Google Account Direct Connection</h2>
             <p className="mt-1 text-xs text-brand-charcoal/65">
-              Connect your Google account to grant permission to sync orders and inventory into Google Sheets.
+              Or sign in with Google to auto-create a formatted 3-tab Allure Adorn spreadsheet in Drive.
             </p>
           </div>
 
           <div>
             {authLoading ? (
-              <span className="text-xs text-brand-charcoal/50">Checking connection…</span>
+              <span className="text-xs text-brand-charcoal/50">Checking…</span>
             ) : user ? (
-              <div className="flex items-center gap-3 border border-brand-champagne bg-brand-ivory px-3 py-2 text-xs">
-                {user.photoURL ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Google User'}
-                    className="h-6 w-6 rounded-full"
-                  />
-                ) : (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-burgundy text-[11px] text-white">
-                    {user.email?.charAt(0).toUpperCase()}
-                  </span>
-                )}
+              <div className="flex items-center gap-3 rounded-lg border border-brand-champagne bg-brand-ivory px-3 py-2 text-xs">
                 <div>
-                  <p className="font-medium text-brand-charcoal">{user.displayName || 'Connected User'}</p>
+                  <p className="font-medium text-brand-charcoal">{user.displayName || 'Connected'}</p>
                   <p className="text-[11px] text-brand-charcoal/60">{user.email}</p>
                 </div>
                 <button
                   onClick={handleSignOut}
-                  title="Sign out of Google"
-                  className="ml-2 p-1 text-brand-charcoal/50 hover:text-brand-burgundy"
+                  title="Sign out"
+                  className="p-1 text-brand-charcoal/50 hover:text-brand-burgundy"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <LogOut className="h-4 w-4" />
                 </button>
               </div>
             ) : (
@@ -327,338 +530,126 @@ export default function GoogleSheetsManager() {
                 type="button"
                 onClick={handleSignIn}
                 disabled={loginBusy}
-                className="inline-flex items-center gap-3 rounded border border-gray-300 bg-white px-4 py-2 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none disabled:opacity-60"
+                className="inline-flex items-center gap-2.5 rounded-lg border border-brand-champagne bg-white px-4 py-2.5 text-xs font-semibold text-brand-charcoal shadow-2xs hover:border-brand-gold"
               >
-                <svg className="h-4 w-4" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                  />
-                </svg>
                 <span>{loginBusy ? 'Signing in…' : 'Sign in with Google'}</span>
               </button>
             )}
           </div>
         </div>
-      </Card>
 
-      {/* Step 2: Spreadsheet Connection */}
-      <Card>
-        <div className="flex items-center gap-2">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-gold/20 text-xs font-semibold text-brand-burgundy">
-            2
-          </span>
-          <h2 className="font-serif text-xl">Target Spreadsheet</h2>
-        </div>
-        <p className="mt-1 text-xs text-brand-charcoal/65">
-          Choose where orders, products, and customer inquiries should be mirrored.
-        </p>
-
-        {statusLoading ? (
-          <div className="py-6 text-center text-xs text-brand-charcoal/50">Loading spreadsheet status…</div>
-        ) : status?.spreadsheet_id ? (
-          <div className="mt-4 border border-brand-champagne bg-brand-champagne/15 p-4 sm:p-5">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div className="flex items-start gap-3">
-                <FileSpreadsheet className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700" />
-                <div>
-                  <h3 className="font-serif text-lg font-medium text-brand-charcoal">
-                    {status.spreadsheet_name || 'Allure Adorn Store Ledger'}
-                  </h3>
-                  <p className="font-mono text-[11px] text-brand-charcoal/60">ID: {status.spreadsheet_id}</p>
-                  {status.last_synced ? (
-                    <p className="mt-1 text-xs text-brand-charcoal/60">
-                      Last synchronized: <span className="font-medium">{formatDateTime(status.last_synced)}</span>
+        {!statusLoading && (
+          <div className="mt-5 border-t border-brand-champagne pt-5">
+            {status?.spreadsheet_id ? (
+              <div className="flex flex-col justify-between gap-4 rounded-xl border border-brand-champagne bg-brand-ivory/40 p-4 sm:flex-row sm:items-center">
+                <div className="flex items-start gap-3">
+                  <FileSpreadsheet className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700" />
+                  <div>
+                    <h3 className="font-serif text-lg font-medium text-brand-charcoal">
+                      {status.spreadsheet_name || 'Allure Adorn Store Ledger'}
+                    </h3>
+                    <p className="font-mono text-[11px] text-brand-charcoal/60">
+                      ID: {status.spreadsheet_id}
                     </p>
-                  ) : (
-                    <p className="mt-1 text-xs text-amber-700">Not synchronized yet</p>
-                  )}
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {spreadsheetUrl && (
-                  <a
-                    href={spreadsheetUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 border border-brand-burgundy bg-brand-burgundy px-3.5 py-2 text-xs uppercase tracking-widest text-white transition hover:bg-brand-charcoal"
-                  >
-                    Open Sheet <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-                <button
-                  onClick={handleUnlink}
-                  disabled={actionBusy}
-                  className="inline-flex items-center gap-1.5 border border-brand-champagne px-3 py-2 text-xs uppercase tracking-widest text-brand-charcoal hover:border-red-400 hover:text-red-700 disabled:opacity-50"
-                >
-                  <Unlink className="h-3.5 w-3.5" /> Disconnect
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-5 space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="border border-dashed border-brand-champagne p-5 text-center hover:border-brand-gold">
-                <FileSpreadsheet className="mx-auto h-8 w-8 text-brand-gold" />
-                <h3 className="mt-2 font-serif text-lg font-medium">Create New Dedicated Sheet</h3>
-                <p className="mt-1 text-xs text-brand-charcoal/65">
-                  Generates a formatted Google Sheet with Orders, Products &amp; Inventory, and Inquiries tabs automatically.
-                </p>
-                <button
-                  onClick={handleCreateNewSheet}
-                  disabled={actionBusy || !user}
-                  className="mt-4 inline-flex items-center gap-2 bg-brand-burgundy px-4 py-2.5 text-xs uppercase tracking-widest text-white hover:bg-brand-charcoal disabled:opacity-50"
-                >
-                  <Plus className="h-3.5 w-3.5" /> {actionBusy ? 'Creating Sheet…' : 'Create & Link Sheet'}
-                </button>
-                {!user && (
-                  <p className="mt-2 text-[11px] text-amber-700">Sign in with Google above first</p>
-                )}
-              </div>
-
-              <div className="border border-dashed border-brand-champagne p-5 text-center hover:border-brand-gold">
-                <LinkIcon className="mx-auto h-8 w-8 text-brand-charcoal/50" />
-                <h3 className="mt-2 font-serif text-lg font-medium">Link Existing Google Sheet</h3>
-                <p className="mt-1 text-xs text-brand-charcoal/65">
-                  Already have an inventory or orders spreadsheet? Paste its URL or ID to connect.
-                </p>
-                <button
-                  onClick={() => setShowLinkForm(!showLinkForm)}
-                  className="mt-4 inline-flex items-center gap-2 border border-brand-champagne px-4 py-2.5 text-xs uppercase tracking-widest text-brand-charcoal hover:border-brand-burgundy"
-                >
-                  <LinkIcon className="h-3.5 w-3.5" /> {showLinkForm ? 'Hide Form' : 'Enter Sheet ID'}
-                </button>
-              </div>
-            </div>
-
-            {showLinkForm && (
-              <form onSubmit={handleLinkSheet} className="border border-brand-champagne bg-white p-4">
-                <label className="block text-xs font-medium uppercase tracking-wider text-brand-charcoal/70">
-                  Google Sheet URL or Spreadsheet ID:
-                </label>
-                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                  <input
-                    value={linkInput}
-                    onChange={(e) => setLinkInput(e.target.value)}
-                    placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
-                    className="flex-1 border border-brand-champagne px-3 py-2 text-sm outline-none focus:border-brand-burgundy"
-                  />
+                <div className="flex flex-wrap gap-2">
+                  {spreadsheetUrl ? (
+                    <a
+                      href={spreadsheetUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-burgundy px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      Open Sheet <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  ) : null}
                   <button
-                    type="submit"
-                    disabled={actionBusy || !linkInput.trim() || !user}
-                    className="bg-brand-burgundy px-6 py-2 text-xs uppercase tracking-widest text-white hover:bg-brand-charcoal disabled:opacity-50"
+                    onClick={handleUnlink}
+                    disabled={actionBusy}
+                    className="inline-flex items-center gap-1 rounded-lg border border-brand-champagne px-3 py-2 text-xs text-brand-charcoal/70 hover:text-red-600"
                   >
-                    {actionBusy ? 'Verifying…' : 'Link Spreadsheet'}
+                    <Unlink className="h-3.5 w-3.5" /> Disconnect
                   </button>
                 </div>
-              </form>
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-dashed border-brand-champagne p-5 text-center">
+                  <FileSpreadsheet className="mx-auto h-7 w-7 text-brand-gold" />
+                  <h3 className="mt-2 font-serif text-lg">Create New Store Sheet</h3>
+                  <button
+                    type="button"
+                    onClick={handleCreateNewSheet}
+                    disabled={actionBusy || !user}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-brand-burgundy px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Create &amp; Link Sheet
+                  </button>
+                </div>
+                <div className="rounded-xl border border-dashed border-brand-champagne p-5 text-center">
+                  <LinkIcon className="mx-auto h-7 w-7 text-brand-charcoal/50" />
+                  <h3 className="mt-2 font-serif text-lg">Link Existing Sheet URL</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowLinkForm((s) => !s)}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-brand-champagne px-4 py-2 text-xs font-semibold"
+                  >
+                    <LinkIcon className="h-3.5 w-3.5" /> Enter Sheet Link
+                  </button>
+                </div>
+              </div>
             )}
+
+            {showLinkForm ? (
+              <form onSubmit={handleLinkSheet} className="mt-4 flex flex-col gap-2 sm:flex-row">
+                <input
+                  value={linkInput}
+                  onChange={(e) => setLinkInput(e.target.value)}
+                  placeholder="Paste Google Sheet URL or ID"
+                  className="flex-1 rounded-lg border border-brand-champagne px-3.5 py-2 text-sm outline-none focus:border-brand-burgundy"
+                />
+                <button
+                  type="submit"
+                  disabled={actionBusy || !linkInput.trim() || !user}
+                  className="rounded-lg bg-brand-burgundy px-5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Link Sheet
+                </button>
+              </form>
+            ) : null}
+
+            {status?.spreadsheet_id && user ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => handlePushToSheets('orders')}
+                  className="flex items-center justify-center gap-2 rounded-lg border border-brand-champagne py-2.5 text-xs font-medium hover:border-brand-burgundy"
+                >
+                  <ShoppingBag className="h-3.5 w-3.5 text-brand-burgundy" /> Push Orders ({status.orders_count})
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => handlePushToSheets('inventory')}
+                  className="flex items-center justify-center gap-2 rounded-lg border border-brand-champagne py-2.5 text-xs font-medium hover:border-brand-gold"
+                >
+                  <Gem className="h-3.5 w-3.5 text-brand-gold" /> Push Inventory ({status.products_count})
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => handlePushToSheets('inquiries')}
+                  className="flex items-center justify-center gap-2 rounded-lg border border-brand-champagne py-2.5 text-xs font-medium hover:border-brand-charcoal"
+                >
+                  <Mail className="h-3.5 w-3.5" /> Push Leads ({status.messages_count + status.subscribers_count})
+                </button>
+              </div>
+            ) : null}
           </div>
         )}
       </Card>
-
-      {/* Step 3: Synchronization Controls */}
-      {status?.spreadsheet_id && (
-        <Card>
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-gold/20 text-xs font-semibold text-brand-burgundy">
-                  3
-                </span>
-                <h2 className="font-serif text-xl">Synchronize Data</h2>
-              </div>
-              <p className="mt-1 text-xs text-brand-charcoal/65">
-                Update spreadsheet records from your boutique. All changes are formatted into clear columns.
-              </p>
-            </div>
-
-            <button
-              onClick={() =>
-                setPendingConfirm({
-                  scope: 'all',
-                  title: 'Full Synchronization',
-                  description:
-                    'This will update the Orders, Products & Inventory, and Inquiries tabs in your connected Google Sheet with all records.',
-                  affectedCount:
-                    (status?.orders_count || 0) +
-                    (status?.products_count || 0) +
-                    (status?.messages_count || 0) +
-                    (status?.subscribers_count || 0),
-                })
-              }
-              disabled={actionBusy || !user}
-              className="inline-flex items-center gap-2 bg-brand-burgundy px-5 py-3 text-xs uppercase tracking-widest text-white shadow transition hover:bg-brand-charcoal disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${actionBusy ? 'animate-spin' : ''}`} />
-              {actionBusy ? 'Synchronizing…' : 'Sync Everything Now'}
-            </button>
-          </div>
-
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            {/* Orders Tab Card */}
-            <div className="border border-brand-champagne bg-white/70 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-brand-burgundy">
-                  <ShoppingBag className="h-4 w-4" />
-                  <span className="text-xs uppercase tracking-wider font-semibold">Orders Ledger</span>
-                </div>
-                <span className="rounded bg-brand-champagne/40 px-2 py-0.5 text-xs font-medium">
-                  {status.orders_count} orders
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-brand-charcoal/65">
-                Tab: <code className="bg-brand-champagne/30 px-1 py-0.5">Orders</code>
-                <br />
-                Columns: Order #, Status, Customer, Items, Financials, Courier &amp; Tracking.
-              </p>
-              <button
-                onClick={() =>
-                  setPendingConfirm({
-                    scope: 'orders',
-                    title: 'Sync Orders Ledger',
-                    description: `This will update the Orders tab in your Google Sheet with all ${status.orders_count} orders currently in your store.`,
-                    affectedCount: status.orders_count,
-                  })
-                }
-                disabled={actionBusy || !user}
-                className="mt-4 w-full border border-brand-champagne py-2 text-center text-xs uppercase tracking-widest text-brand-charcoal hover:border-brand-burgundy disabled:opacity-50"
-              >
-                Sync Orders ({status.orders_count})
-              </button>
-            </div>
-
-            {/* Inventory Tab Card */}
-            <div className="border border-brand-champagne bg-white/70 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-brand-gold">
-                  <Gem className="h-4 w-4" />
-                  <span className="text-xs uppercase tracking-wider font-semibold">Catalogue &amp; Stock</span>
-                </div>
-                <span className="rounded bg-brand-champagne/40 px-2 py-0.5 text-xs font-medium">
-                  {status.products_count} products
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-brand-charcoal/65">
-                Tab: <code className="bg-brand-champagne/30 px-1 py-0.5">Products &amp; Inventory</code>
-                <br />
-                Columns: SKU, Name, Category, Price, Cost Price, Stock, Anti-Tarnish.
-              </p>
-              <button
-                onClick={() =>
-                  setPendingConfirm({
-                    scope: 'inventory',
-                    title: 'Sync Catalogue & Stock',
-                    description: `This will update the Products & Inventory tab with all ${status.products_count} pieces and current stock counts.`,
-                    affectedCount: status.products_count,
-                  })
-                }
-                disabled={actionBusy || !user}
-                className="mt-4 w-full border border-brand-champagne py-2 text-center text-xs uppercase tracking-widest text-brand-charcoal hover:border-brand-gold disabled:opacity-50"
-              >
-                Sync Inventory ({status.products_count})
-              </button>
-            </div>
-
-            {/* Inquiries Tab Card */}
-            <div className="border border-brand-champagne bg-white/70 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-brand-charcoal">
-                  <Mail className="h-4 w-4" />
-                  <span className="text-xs uppercase tracking-wider font-semibold">Inquiries &amp; Leads</span>
-                </div>
-                <span className="rounded bg-brand-champagne/40 px-2 py-0.5 text-xs font-medium">
-                  {status.messages_count + status.subscribers_count} records
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-brand-charcoal/65">
-                Tab: <code className="bg-brand-champagne/30 px-1 py-0.5">Inquiries &amp; Subscribers</code>
-                <br />
-                Columns: Type, Date, Customer Name, Email, Phone, Message, Status.
-              </p>
-              <button
-                onClick={() =>
-                  setPendingConfirm({
-                    scope: 'inquiries',
-                    title: 'Sync Inquiries & Subscribers',
-                    description: `This will update the Inquiries tab with ${status.messages_count} contact inquiries and ${status.subscribers_count} newsletter members.`,
-                    affectedCount: status.messages_count + status.subscribers_count,
-                  })
-                }
-                disabled={actionBusy || !user}
-                className="mt-4 w-full border border-brand-champagne py-2 text-center text-xs uppercase tracking-widest text-brand-charcoal hover:border-brand-burgundy disabled:opacity-50"
-              >
-                Sync Inquiries ({status.messages_count + status.subscribers_count})
-              </button>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {/* Security & Architecture Card */}
-      <Card>
-        <div className="flex items-start gap-3 text-xs text-brand-charcoal/75">
-          <ShieldCheck className="h-5 w-5 shrink-0 text-brand-gold" />
-          <div className="space-y-1">
-            <h3 className="font-medium text-brand-charcoal">Google Workspace Security &amp; Least Privilege</h3>
-            <p>
-              This integration connects via Google OAuth with scoped permissions (<code>spreadsheets</code> and <code>drive.file</code>),
-              meaning it can only view and edit spreadsheets created by or explicitly shared with this application.
-              Your tokens are held strictly in temporary browser memory and are never persisted to insecure storage.
-            </p>
-          </div>
-        </div>
-      </Card>
-
-      {/* Mandatory User Confirmation Dialog */}
-      {pendingConfirm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-brand-charcoal/50 p-4">
-          <div className="w-full max-w-md border border-brand-champagne bg-brand-ivory p-6 shadow-2xl">
-            <div className="flex items-center gap-3 text-brand-burgundy">
-              <FileSpreadsheet className="h-6 w-6 text-brand-gold" />
-              <h3 className="font-serif text-2xl font-light text-brand-charcoal">Confirm Spreadsheet Sync</h3>
-            </div>
-            <p className="mt-3 text-sm leading-relaxed text-brand-charcoal/80">
-              {pendingConfirm.description}
-            </p>
-            <div className="mt-4 border-l-2 border-brand-gold bg-brand-champagne/20 p-3 text-xs text-brand-charcoal/70">
-              Target: <strong>{status?.spreadsheet_name || 'Allure Adorn Store Ledger'}</strong>
-              <br />
-              Records affected: <strong>{pendingConfirm.affectedCount}</strong>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setPendingConfirm(null)}
-                className="border border-brand-champagne px-4 py-2 text-xs uppercase tracking-widest text-brand-charcoal hover:border-brand-charcoal"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={executeConfirmedSync}
-                className="bg-brand-burgundy px-5 py-2 text-xs uppercase tracking-widest text-white hover:bg-brand-charcoal"
-              >
-                Confirm &amp; Synchronize
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

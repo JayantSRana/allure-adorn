@@ -50,8 +50,9 @@ export const googleSignIn = async (): Promise<{
       throw new Error('Failed to get access token from Google Auth');
     }
 
-    cachedAccessToken = credential.accessToken;
-    return { user: result.user, accessToken: cachedAccessToken };
+    const token: string = credential.accessToken;
+    cachedAccessToken = token;
+    return { user: result.user, accessToken: token };
   } catch (error: unknown) {
     console.error('Google Sign-In Error:', error);
     throw error;

@@ -1,5 +1,11 @@
 import Link from 'next/link';
-import { ArrowUpRight } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Gem,
+  LayoutTemplate,
+  Receipt,
+  Percent,
+} from 'lucide-react';
 import {
   AdminPageHeader,
   Card,
@@ -13,12 +19,42 @@ import {
   computeDashboard,
   DATE_RANGES,
   DateRange,
-  rangeBounds,
 } from '@/lib/analytics';
 import { formatINR } from '@/lib/format';
 import { ProductCategory } from '@/types';
 
 export const dynamic = 'force-dynamic';
+
+const LAUNCHPAD = [
+  {
+    href: '/admin/products',
+    title: 'Add / Edit Products',
+    sub: 'Upload photos, set prices & stock',
+    icon: Gem,
+    primary: true,
+  },
+  {
+    href: '/admin/content',
+    title: 'Customize Website',
+    sub: 'Edit banners, slides & sections',
+    icon: LayoutTemplate,
+    primary: false,
+  },
+  {
+    href: '/admin/orders',
+    title: 'Manage Orders',
+    sub: 'Pack, ship & WhatsApp customers',
+    icon: Receipt,
+    primary: false,
+  },
+  {
+    href: '/admin/discounts',
+    title: 'Offers & Shipping',
+    sub: 'Discounts, COD & delivery fees',
+    icon: Percent,
+    primary: false,
+  },
+];
 
 export default async function AdminDashboard({
   searchParams,
@@ -36,128 +72,143 @@ export default async function AdminDashboard({
   db.products.forEach((p) => (categoryLookup[p.id] = p.category));
 
   const stats = computeDashboard(db.orders, range, categoryLookup);
-  const { from } = rangeBounds(range);
   const lowStock = db.products.filter((p) => p.stock <= 3 && p.is_active).length;
   const pendingApproval = db.reviews.filter((r) => !r.is_approved).length;
+  const unreadMessages = db.messages.filter((m) => !m.is_handled).length;
 
   return (
-    <div>
+    <div className="space-y-6">
       <AdminPageHeader
-        title="Dashboard"
-        subtitle="Live revenue, profit and order insights across your boutique."
+        title="Welcome Back"
+        subtitle="Manage your boutique products, website sections, and orders in one tap."
         action={<DemoActions />}
       />
 
-      <div className="mb-6">
-        <RangeTabs basePath="/admin" active={range} ranges={DATE_RANGES} />
-        <p className="mt-2 text-xs text-brand-charcoal/40">
-          Showing orders since {from.toLocaleDateString('en-IN')}
-        </p>
+      {/* 1-Tap Quick Launchpad (Mobile-First!) */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {LAUNCHPAD.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={`group flex flex-col justify-between rounded-xl border p-4 shadow-2xs transition active:scale-[0.99] ${
+              item.primary
+                ? 'border-brand-burgundy bg-brand-burgundy text-white'
+                : 'border-brand-champagne bg-white text-brand-charcoal hover:border-brand-gold'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <item.icon
+                className={`h-5 w-5 ${
+                  item.primary ? 'text-brand-gold' : 'text-brand-burgundy'
+                }`}
+              />
+              <ArrowUpRight
+                className={`h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                  item.primary ? 'text-white/70' : 'text-brand-gold'
+                }`}
+              />
+            </div>
+            <div className="mt-3">
+              <p className="font-serif text-lg leading-snug">{item.title}</p>
+              <p
+                className={`mt-0.5 text-xs ${
+                  item.primary ? 'text-white/75' : 'text-brand-charcoal/55'
+                }`}
+              >
+                {item.sub}
+              </p>
+            </div>
+          </Link>
+        ))}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Attention Alerts */}
+      {(lowStock > 0 || pendingApproval > 0 || unreadMessages > 0) && (
+        <div className="flex flex-wrap gap-2.5">
+          {lowStock > 0 ? (
+            <Link
+              href="/admin/products"
+              className="rounded-full border border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-800"
+            >
+              ⚠️ {lowStock} product(s) low in stock
+            </Link>
+          ) : null}
+          {pendingApproval > 0 ? (
+            <Link
+              href="/admin/reviews"
+              className="rounded-full border border-brand-champagne bg-white px-4 py-1.5 text-xs font-medium text-brand-burgundy"
+            >
+              ⭐ {pendingApproval} review(s) awaiting approval
+            </Link>
+          ) : null}
+          {unreadMessages > 0 ? (
+            <Link
+              href="/admin/inbox"
+              className="rounded-full border border-brand-champagne bg-white px-4 py-1.5 text-xs font-medium text-brand-burgundy"
+            >
+              ✉️ {unreadMessages} new customer message(s)
+            </Link>
+          ) : null}
+        </div>
+      )}
+
+      {/* Analytics Range Filter */}
+      <div>
+        <RangeTabs basePath="/admin" active={range} ranges={DATE_RANGES} />
+      </div>
+
+      {/* Primary KPI Grid */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           label="Net Revenue"
           value={formatINR(stats.netRevenue)}
           hint={`${stats.paidOrderCount} paid orders`}
           accent
         />
-        <StatCard label="Gross Profit" value={formatINR(stats.grossProfit)} hint={`COGS ${formatINR(stats.cogs)}`} />
-        <StatCard label="Profit Margin" value={`${stats.profitMargin.toFixed(1)}%`} hint="Gross profit / net revenue" />
-        <StatCard label="Average Order Value" value={formatINR(stats.aov)} hint={`${stats.unitsSold} units sold`} />
-      </div>
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Total Orders" value={String(stats.totalOrders)} hint="All statuses in range" />
-        <StatCard label="Awaiting Payment" value={String(stats.pendingCount)} hint="Needs follow-up" />
-        <StatCard label="Cancelled / Returned" value={String(stats.cancelledCount)} />
         <StatCard
-          label="Repeat Customer Rate"
-          value={`${stats.repeatCustomerRate.toFixed(0)}%`}
-          hint={`${stats.repeatCustomers} of ${stats.uniqueCustomers} customers`}
+          label="Gross Profit"
+          value={formatINR(stats.grossProfit)}
+          hint={`Margin ${stats.profitMargin.toFixed(0)}%`}
+        />
+        <StatCard
+          label="Total Orders"
+          value={String(stats.totalOrders)}
+          hint={`${stats.pendingCount} awaiting payment`}
+        />
+        <StatCard
+          label="Avg. Order Value"
+          value={formatINR(stats.aov)}
+          hint={`${stats.unitsSold} pieces sold`}
         />
       </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        <Card>
-          <h2 className="mb-4 font-serif text-xl">Top 5 Best-Selling Products</h2>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card className="rounded-xl bg-white">
+          <h2 className="mb-4 font-serif text-xl">Top Best-Selling Pieces</h2>
           <BarList
             items={stats.topProducts.map((p) => ({
               label: p.name,
               value: p.qty,
               sub: formatINR(p.revenue),
             }))}
-            emptyLabel="No paid orders in this range yet. Add demo orders to preview."
+            emptyLabel="No paid orders yet — tap 'Seed demo orders' above to preview."
             valueFormat={(n) => `${n} sold`}
           />
         </Card>
 
-        <Card>
-          <h2 className="mb-4 font-serif text-xl">Category Share</h2>
+        <Card className="rounded-xl bg-white">
+          <h2 className="mb-4 font-serif text-xl">Sales by Category</h2>
           <BarList
             items={stats.categoryShare.map((c) => ({
               label: c.category,
               value: Math.round(c.percent),
               sub: formatINR(c.revenue),
             }))}
-            emptyLabel="No paid orders in this range yet."
+            emptyLabel="No category sales in this period yet."
             valueFormat={(n) => `${n}%`}
           />
-        </Card>
-
-        <Card>
-          <h2 className="mb-4 font-serif text-xl">Hourly Order Distribution</h2>
-          <div className="flex h-40 items-end gap-1">
-            {stats.hourly.map((h) => {
-              const max = Math.max(1, ...stats.hourly.map((x) => x.count));
-              return (
-                <div key={h.hour} className="flex flex-1 flex-col items-center justify-end">
-                  <div
-                    className="w-full bg-brand-burgundy/80"
-                    style={{ height: `${(h.count / max) * 100}%`, minHeight: h.count > 0 ? 4 : 1 }}
-                    title={`${h.count} orders at ${h.hour}:00`}
-                  />
-                  {h.hour % 6 === 0 ? (
-                    <span className="mt-1 text-[9px] text-brand-charcoal/40">{h.hour}</span>
-                  ) : (
-                    <span className="mt-1 text-[9px]">&nbsp;</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card>
-          <h2 className="mb-4 font-serif text-xl">Quick Actions</h2>
-          <ul className="space-y-3 text-sm">
-            <li>
-              <Link href="/admin/content" className="flex items-center justify-between border border-brand-champagne px-4 py-3 hover:border-brand-gold">
-                <span>Customize Website & Homepage Sections</span>
-                <ArrowUpRight className="h-4 w-4 text-brand-gold" />
-              </Link>
-            </li>
-            <li>
-              <Link href="/admin/orders" className="flex items-center justify-between border border-brand-champagne px-4 py-3 hover:border-brand-gold">
-                Manage orders ledger <ArrowUpRight className="h-4 w-4 text-brand-gold" />
-              </Link>
-            </li>
-            <li>
-              <Link href="/admin/products" className="flex items-center justify-between border border-brand-champagne px-4 py-3 hover:border-brand-gold">
-                <span>Inventory · {lowStock} low-stock item(s)</span>
-                <ArrowUpRight className="h-4 w-4 text-brand-gold" />
-              </Link>
-            </li>
-            <li>
-              <Link href="/admin/reviews" className="flex items-center justify-between border border-brand-champagne px-4 py-3 hover:border-brand-gold">
-                <span>Reviews · {pendingApproval} awaiting approval</span>
-                <ArrowUpRight className="h-4 w-4 text-brand-gold" />
-              </Link>
-            </li>
-          </ul>
         </Card>
       </div>
     </div>
   );
 }
-

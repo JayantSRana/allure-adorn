@@ -1,44 +1,56 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, X, Trash2, PackageCheck, Truck, CheckCircle2, Ban, RotateCcw } from 'lucide-react';
+import {
+  Search,
+  X,
+  Trash2,
+  PackageCheck,
+  Truck,
+  CheckCircle2,
+  Ban,
+  RotateCcw,
+  Phone,
+  MessageCircle,
+  ChevronRight,
+  ShoppingBag,
+} from 'lucide-react';
 import { Order } from '@/types';
 import { formatINR, formatDateTime } from '@/lib/format';
 import { StatusBadge } from '@/components/admin/ui';
+import SafeImage from '@/components/ui/SafeImage';
+import { cn } from '@/lib/utils';
 
-const STATUS_FILTERS: { key: string; label: string }[] = [
-  { key: '', label: 'All Statuses' },
-  { key: 'PENDING_PAYMENT', label: 'Awaiting Payment' },
+const STATUS_TABS: { key: string; label: string }[] = [
+  { key: '', label: 'All' },
+  { key: 'PENDING_PAYMENT', label: 'Unpaid / COD' },
   { key: 'PAID', label: 'Confirmed' },
   { key: 'PACKED', label: 'Packed' },
   { key: 'SHIPPED', label: 'Shipped' },
   { key: 'DELIVERED', label: 'Delivered' },
   { key: 'CANCELLED', label: 'Cancelled' },
-  { key: 'RETURNED', label: 'Returned' },
 ];
 
-const PAYMENT_FILTERS = ['', 'PENDING', 'PAID', 'REFUNDED', 'FAILED'];
-const REFUND_FILTERS = ['', 'NONE', 'NEEDS_REFUND', 'REFUNDED', 'PARTIAL'];
-
 const inputCls =
-  'w-full border border-brand-champagne bg-white px-3 py-2 text-sm outline-none focus:border-brand-burgundy';
+  'w-full rounded-lg border border-brand-champagne bg-white px-3.5 py-2.5 text-sm outline-none focus:border-brand-burgundy';
 
 export default function OrdersTable({ orders }: { orders: Order[] }) {
   const router = useRouter();
+  const [items, setItems] = useState<Order[]>(orders);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
-  const [payment, setPayment] = useState('');
-  const [refund, setRefund] = useState('');
   const [selected, setSelected] = useState<Order | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    setItems(orders);
+  }, [orders]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return orders
+    return items
       .filter((o) => (status ? o.status === status : true))
-      .filter((o) => (payment ? o.payment_status === payment : true))
-      .filter((o) => (refund ? o.refund_status === refund : true))
       .filter((o) =>
         q
           ? o.customer_name.toLowerCase().includes(q) ||
@@ -46,8 +58,11 @@ export default function OrdersTable({ orders }: { orders: Order[] }) {
             o.order_number.toLowerCase().includes(q)
           : true,
       )
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-  }, [orders, query, status, payment, refund]);
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      );
+  }, [items, query, status]);
 
   const patch = async (id: string, body: Record<string, unknown>) => {
     setBusy(true);
@@ -58,8 +73,16 @@ export default function OrdersTable({ orders }: { orders: Order[] }) {
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (data.order) setSelected(data.order);
-      if (data.deleted) setSelected(null);
+      if (data.order) {
+        setSelected(data.order);
+        setItems((prev) =>
+          prev.map((o) => (o.id === data.order.id ? data.order : o)),
+        );
+      }
+      if (data.deleted) {
+        setSelected(null);
+        setItems((prev) => prev.filter((o) => o.id !== id));
+      }
       router.refresh();
     } finally {
       setBusy(false);
@@ -67,90 +90,143 @@ export default function OrdersTable({ orders }: { orders: Order[] }) {
   };
 
   return (
-    <>
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="space-y-4">
+      {/* Search + Swipeable Status Chips */}
+      <div className="rounded-xl border border-brand-champagne bg-white p-4 shadow-2xs">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-charcoal/40" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-charcoal/40" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, phone, order #"
-            className={`${inputCls} pl-9`}
+            placeholder="Search customer name, phone, or order #…"
+            className={`${inputCls} pl-10`}
           />
         </div>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className={inputCls}>
-          {STATUS_FILTERS.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <select value={payment} onChange={(e) => setPayment(e.target.value)} className={inputCls}>
-          {PAYMENT_FILTERS.map((p) => (
-            <option key={p} value={p}>
-              {p ? `Payment: ${p}` : 'All Payments'}
-            </option>
-          ))}
-        </select>
-        <select value={refund} onChange={(e) => setRefund(e.target.value)} className={inputCls}>
-          {REFUND_FILTERS.map((r) => (
-            <option key={r} value={r}>
-              {r ? `Refund: ${r.replace('_', ' ')}` : 'All Refunds'}
-            </option>
-          ))}
-        </select>
+
+        <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+          {STATUS_TABS.map((t) => {
+            const count = t.key
+              ? items.filter((o) => o.status === t.key).length
+              : items.length;
+            const active = status === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setStatus(t.key)}
+                className={cn(
+                  'shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition',
+                  active
+                    ? 'bg-brand-burgundy text-white'
+                    : 'bg-brand-ivory text-brand-charcoal/70 hover:bg-brand-champagne',
+                )}
+              >
+                {t.label} ({count})
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="overflow-x-auto border border-brand-champagne bg-white/50">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead>
-            <tr className="border-b border-brand-champagne text-left text-[11px] uppercase tracking-widest text-brand-charcoal/50">
-              <th className="px-4 py-3">Order</th>
-              <th className="px-4 py-3">Customer</th>
-              <th className="px-4 py-3">Items</th>
-              <th className="px-4 py-3">Total</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Payment</th>
-              <th className="px-4 py-3">Date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-brand-charcoal/45">
-                  No orders match. Place a test order from the storefront, or add demo
-                  orders from the dashboard.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((o) => (
-                <tr
-                  key={o.id}
-                  onClick={() => setSelected(o)}
-                  className="cursor-pointer border-b border-brand-champagne/60 last:border-0 hover:bg-brand-champagne/30"
-                >
-                  <td className="px-4 py-3 font-medium">{o.order_number}</td>
-                  <td className="px-4 py-3">
-                    <span className="block">{o.customer_name}</span>
-                    <span className="text-xs text-brand-charcoal/45">{o.customer_phone}</span>
-                  </td>
-                  <td className="px-4 py-3 text-brand-charcoal/60">{o.items.length}</td>
-                  <td className="px-4 py-3">{formatINR(o.total_amount)}</td>
-                  <td className="px-4 py-3">
+      {/* Empty State */}
+      {filtered.length === 0 ? (
+        <div className="rounded-xl border border-brand-champagne bg-white py-16 text-center">
+          <ShoppingBag className="mx-auto h-10 w-10 text-brand-gold/60" />
+          <p className="mt-3 font-serif text-xl text-brand-charcoal">No orders found</p>
+          <p className="mt-1 text-xs text-brand-charcoal/55">
+            New customer orders will appear here automatically.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* MOBILE ORDER CARDS (< md) */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => setSelected(o)}
+                className="flex w-full flex-col gap-2.5 rounded-xl border border-brand-champagne bg-white p-4 text-left shadow-2xs active:bg-brand-ivory/60"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-serif text-lg font-medium text-brand-charcoal">
+                    {o.order_number}
+                  </span>
+                  <span className="text-sm font-semibold text-brand-burgundy">
+                    {formatINR(o.total_amount)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-brand-charcoal/70">
+                  <span>
+                    {o.customer_name} · {o.customer_phone}
+                  </span>
+                  <span>{o.items.length} item(s)</span>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <div className="flex flex-wrap gap-1.5">
                     <StatusBadge status={o.status} />
-                  </td>
-                  <td className="px-4 py-3">
                     <StatusBadge status={o.payment_status} />
-                  </td>
-                  <td className="px-4 py-3 text-xs text-brand-charcoal/50">
-                    {formatDateTime(o.created_at)}
-                  </td>
+                  </div>
+                  <span className="inline-flex items-center text-[11px] font-medium text-brand-gold">
+                    Manage <ChevronRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* DESKTOP TABLE (md+) */}
+          <div className="hidden overflow-hidden rounded-xl border border-brand-champagne bg-white shadow-2xs md:block">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-brand-champagne bg-brand-ivory/50 text-left text-[11px] uppercase tracking-widest text-brand-charcoal/55">
+                  <th className="px-4 py-3.5">Order</th>
+                  <th className="px-4 py-3.5">Customer</th>
+                  <th className="px-4 py-3.5">Items</th>
+                  <th className="px-4 py-3.5">Total</th>
+                  <th className="px-4 py-3.5">Status</th>
+                  <th className="px-4 py-3.5">Payment</th>
+                  <th className="px-4 py-3.5">Date</th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {filtered.map((o) => (
+                  <tr
+                    key={o.id}
+                    onClick={() => setSelected(o)}
+                    className="cursor-pointer border-b border-brand-champagne/60 last:border-0 hover:bg-brand-ivory/60"
+                  >
+                    <td className="px-4 py-3.5 font-medium text-brand-burgundy">
+                      {o.order_number}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="block font-medium">{o.customer_name}</span>
+                      <span className="text-xs text-brand-charcoal/50">
+                        {o.customer_phone}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-brand-charcoal/70">
+                      {o.items.length} pc(s)
+                    </td>
+                    <td className="px-4 py-3.5 font-semibold">
+                      {formatINR(o.total_amount)}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={o.status} />
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={o.payment_status} />
+                    </td>
+                    <td className="px-4 py-3.5 text-xs text-brand-charcoal/50">
+                      {formatDateTime(o.created_at)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {selected ? (
         <OrderDrawer
@@ -160,7 +236,7 @@ export default function OrdersTable({ orders }: { orders: Order[] }) {
           onPatch={(body) => patch(selected.id, body)}
         />
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -178,7 +254,9 @@ function OrderDrawer({
   const [tracking, setTracking] = useState(order.tracking_number ?? '');
   const [courier, setCourier] = useState(order.courier ?? '');
   const [notes, setNotes] = useState(order.admin_notes ?? '');
-  const [refundAmount, setRefundAmount] = useState(String(order.refund_amount || order.total_amount));
+  const [refundAmount, setRefundAmount] = useState(
+    String(order.refund_amount || order.total_amount),
+  );
   const [refundReason, setRefundReason] = useState(order.refund_reason ?? '');
 
   const canPay = order.status === 'PENDING_PAYMENT';
@@ -186,120 +264,95 @@ function OrderDrawer({
   const canShip = order.status === 'PACKED';
   const canDeliver = order.status === 'SHIPPED';
 
+  const cleanPhone = order.customer_phone.replace(/\D/g, '');
+  const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+  const waText = encodeURIComponent(
+    `Hi ${order.customer_name}! Thank you for your Allure Adorn order (${order.order_number}). Current status: ${order.status.replace(/_/g, ' ')}.`,
+  );
+
   return (
-    <div className="fixed inset-0 z-[90] flex justify-end">
-      <div className="absolute inset-0 bg-brand-charcoal/40" onClick={onClose} />
-      <div className="relative flex h-full w-full max-w-lg flex-col overflow-y-auto bg-brand-ivory shadow-2xl">
-        <div className="flex items-center justify-between border-b border-brand-champagne px-5 py-4">
+    <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-stretch sm:justify-end">
+      <div className="absolute inset-0 bg-black/55 backdrop-blur-xs" onClick={onClose} />
+      <div className="relative flex max-h-[93vh] w-full flex-col overflow-hidden rounded-t-2xl bg-brand-ivory shadow-2xl sm:max-h-full sm:max-w-lg sm:rounded-none">
+        <div className="flex items-center justify-between border-b border-brand-champagne bg-white px-5 py-4">
           <div>
-            <h2 className="font-serif text-xl">{order.order_number}</h2>
+            <h2 className="font-serif text-2xl">{order.order_number}</h2>
             <p className="text-xs text-brand-charcoal/50">{formatDateTime(order.created_at)}</p>
           </div>
-          <button onClick={onClose} aria-label="Close" className="p-1 hover:text-brand-burgundy">
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-2">
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="space-y-6 p-5">
-          <div className="flex flex-wrap gap-2">
-            <StatusBadge status={order.status} />
-            <StatusBadge status={order.payment_status} />
-            <StatusBadge status={order.refund_status} />
-          </div>
-
-          <section>
-            <h3 className="mb-2 text-[11px] uppercase tracking-widest text-brand-charcoal/50">
-              Customer
-            </h3>
-            <p className="text-sm">{order.customer_name}</p>
-            <p className="text-sm text-brand-charcoal/60">{order.customer_phone}</p>
-            <p className="text-sm text-brand-charcoal/60">{order.customer_email}</p>
-            <p className="mt-2 text-sm leading-relaxed text-brand-charcoal/70">
-              {order.shipping_address.line1}
-              {order.shipping_address.line2 ? `, ${order.shipping_address.line2}` : ''}
-              <br />
-              {order.shipping_address.city}, {order.shipping_address.state}{' '}
-              {order.shipping_address.pincode}
-              <br />
-              {order.shipping_address.country}
-            </p>
-          </section>
-
-          <section>
-            <h3 className="mb-2 text-[11px] uppercase tracking-widest text-brand-charcoal/50">
-              Items
-            </h3>
-            <ul className="space-y-2">
-              {order.items.map((it, i) => (
-                <li key={i} className="flex justify-between gap-3 text-sm">
-                  <span>
-                    {it.name}
-                    <span className="block text-xs text-brand-charcoal/45">
-                      {formatINR(it.price)} × {it.qty} · cost {formatINR(it.cost_price)}
-                    </span>
-                  </span>
-                  <span>{formatINR(it.total)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-3 space-y-1 border-t border-brand-champagne pt-3 text-sm">
-              <div className="flex justify-between text-brand-charcoal/60">
-                <span>Subtotal</span>
-                <span>{formatINR(order.subtotal)}</span>
-              </div>
-              <div className="flex justify-between text-brand-charcoal/60">
-                <span>Shipping</span>
-                <span>{order.shipping_fee === 0 ? 'Free' : formatINR(order.shipping_fee)}</span>
-              </div>
-              <div className="flex justify-between font-medium">
-                <span>Total</span>
-                <span>{formatINR(order.total_amount)}</span>
-              </div>
-              <div className="flex justify-between text-xs text-green-700">
-                <span>Profit (est.)</span>
-                <span>{formatINR(order.total_amount - order.total_cost)}</span>
-              </div>
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          {/* Quick Status & Fulfilment Stepper */}
+          <div className="rounded-xl border border-brand-champagne bg-white p-4">
+            <div className="mb-3 flex flex-wrap gap-2">
+              <StatusBadge status={order.status} />
+              <StatusBadge status={order.payment_status} />
+              {order.refund_status !== 'NONE' ? (
+                <StatusBadge status={order.refund_status} />
+              ) : null}
             </div>
-          </section>
 
-          <section>
-            <h3 className="mb-2 text-[11px] uppercase tracking-widest text-brand-charcoal/50">
-              Fulfilment
-            </h3>
             <div className="flex flex-wrap gap-2">
               {canPay ? (
-                <ActionBtn busy={busy} onClick={() => onPatch({ action: 'PAY' })} icon={CheckCircle2}>
-                  Mark Paid
-                </ActionBtn>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onPatch({ action: 'PAY' })}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-burgundy px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Mark Paid
+                </button>
               ) : null}
               {canPack ? (
-                <ActionBtn busy={busy} onClick={() => onPatch({ status: 'PACKED' })} icon={PackageCheck}>
-                  Pack
-                </ActionBtn>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onPatch({ status: 'PACKED' })}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-burgundy px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white"
+                >
+                  <PackageCheck className="h-4 w-4" /> Mark Packed
+                </button>
               ) : null}
               {canShip ? (
-                <ActionBtn
-                  busy={busy}
-                  onClick={() => onPatch({ status: 'SHIPPED', tracking_number: tracking, courier })}
-                  icon={Truck}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    onPatch({
+                      status: 'SHIPPED',
+                      tracking_number: tracking,
+                      courier,
+                    })
+                  }
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-burgundy px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white"
                 >
-                  Mark Shipped
-                </ActionBtn>
+                  <Truck className="h-4 w-4" /> Mark Shipped
+                </button>
               ) : null}
               {canDeliver ? (
-                <ActionBtn busy={busy} onClick={() => onPatch({ status: 'DELIVERED' })} icon={CheckCircle2}>
-                  Delivered
-                </ActionBtn>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onPatch({ status: 'DELIVERED' })}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-white"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Mark Delivered
+                </button>
               ) : null}
               {order.status !== 'CANCELLED' && order.status !== 'RETURNED' ? (
-                <ActionBtn
-                  busy={busy}
-                  onClick={() => onPatch({ status: 'CANCELLED', note: 'Cancelled by admin' })}
-                  icon={Ban}
-                  danger
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    onPatch({ status: 'CANCELLED', note: 'Cancelled by admin' })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2.5 text-xs font-medium text-red-600 hover:bg-red-50"
                 >
-                  Cancel
-                </ActionBtn>
+                  <Ban className="h-3.5 w-3.5" /> Cancel
+                </button>
               ) : null}
             </div>
 
@@ -307,28 +360,115 @@ function OrderDrawer({
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 <input
                   className={inputCls}
-                  placeholder="Courier"
+                  placeholder="Courier (e.g. Delhivery)"
                   value={courier}
                   onChange={(e) => setCourier(e.target.value)}
                 />
                 <input
                   className={inputCls}
-                  placeholder="Tracking number"
+                  placeholder="Tracking Number"
                   value={tracking}
                   onChange={(e) => setTracking(e.target.value)}
                 />
               </div>
             )}
-          </section>
+          </div>
 
-          <section>
-            <h3 className="mb-2 text-[11px] uppercase tracking-widest text-brand-charcoal/50">
-              Refund
+          {/* Customer + 1-Tap Call / WhatsApp */}
+          <div className="rounded-xl border border-brand-champagne bg-white p-4">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-brand-charcoal/55">
+              Customer &amp; Delivery
             </h3>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <p className="font-medium text-brand-charcoal">{order.customer_name}</p>
+            <p className="text-xs text-brand-charcoal/65">{order.customer_email}</p>
+            <p className="mt-2 text-xs leading-relaxed text-brand-charcoal/75">
+              {order.shipping_address.line1}
+              {order.shipping_address.line2 ? `, ${order.shipping_address.line2}` : ''}
+              <br />
+              {order.shipping_address.city}, {order.shipping_address.state}{' '}
+              {order.shipping_address.pincode}
+            </p>
+
+            <div className="mt-3 flex gap-2">
+              <a
+                href={`https://wa.me/${waPhone}?text=${waText}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white"
+              >
+                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+              </a>
+              <a
+                href={`tel:${order.customer_phone}`}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-brand-champagne bg-brand-ivory py-2 text-xs font-semibold text-brand-charcoal"
+              >
+                <Phone className="h-3.5 w-3.5" /> Call {order.customer_phone}
+              </a>
+            </div>
+          </div>
+
+          {/* Items */}
+          <div className="rounded-xl border border-brand-champagne bg-white p-4">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-brand-charcoal/55">
+              Ordered Pieces
+            </h3>
+            <ul className="space-y-3">
+              {order.items.map((it, i) => (
+                <li key={i} className="flex items-center gap-3 text-sm">
+                  <div className="relative h-12 w-10 shrink-0 overflow-hidden rounded bg-brand-champagne">
+                    <SafeImage src={it.image} alt={it.name} fill sizes="40px" className="object-cover" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{it.name}</p>
+                    <p className="text-xs text-brand-charcoal/50">
+                      {formatINR(it.price)} × {it.qty}
+                    </p>
+                  </div>
+                  <span className="font-medium">{formatINR(it.total)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 space-y-1 border-t border-brand-champagne pt-3 text-sm">
+              <div className="flex justify-between text-xs text-brand-charcoal/60">
+                <span>Subtotal</span>
+                <span>{formatINR(order.subtotal)}</span>
+              </div>
+              <div className="flex justify-between text-xs text-brand-charcoal/60">
+                <span>Shipping</span>
+                <span>{order.shipping_fee === 0 ? 'Free' : formatINR(order.shipping_fee)}</span>
+              </div>
+              <div className="flex justify-between pt-1 font-semibold">
+                <span>Total</span>
+                <span>{formatINR(order.total_amount)}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Notes & Refund */}
+          <div className="space-y-3 rounded-xl border border-brand-champagne bg-white p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-brand-charcoal/55">
+              Notes &amp; Refunds
+            </h3>
+            <textarea
+              rows={2}
+              placeholder="Private staff notes…"
+              className={inputCls}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+            <button
+              type="button"
+              onClick={() => onPatch({ admin_notes: notes })}
+              disabled={busy}
+              className="rounded-lg border border-brand-champagne px-4 py-2 text-xs font-semibold hover:border-brand-gold"
+            >
+              Save Notes
+            </button>
+
+            <div className="grid grid-cols-2 gap-2 border-t border-brand-champagne pt-3">
               <input
                 className={inputCls}
-                placeholder="Refund amount"
+                placeholder="Refund ₹"
                 value={refundAmount}
                 onChange={(e) => setRefundAmount(e.target.value)}
                 inputMode="numeric"
@@ -340,10 +480,10 @@ function OrderDrawer({
                 onChange={(e) => setRefundReason(e.target.value)}
               />
             </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <ActionBtn
-                busy={busy}
-                icon={RotateCcw}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
                 onClick={() =>
                   onPatch({
                     refund: {
@@ -353,12 +493,13 @@ function OrderDrawer({
                     },
                   })
                 }
+                className="inline-flex items-center gap-1 rounded-lg border border-brand-champagne px-3 py-1.5 text-xs font-medium"
               >
-                Flag Needs Refund
-              </ActionBtn>
-              <ActionBtn
-                busy={busy}
-                icon={CheckCircle2}
+                <RotateCcw className="h-3.5 w-3.5" /> Flag Refund
+              </button>
+              <button
+                type="button"
+                disabled={busy}
                 onClick={() =>
                   onPatch({
                     refund: {
@@ -368,85 +509,26 @@ function OrderDrawer({
                     },
                   })
                 }
+                className="inline-flex items-center gap-1 rounded-lg border border-brand-champagne px-3 py-1.5 text-xs font-medium"
               >
-                Mark Refunded
-              </ActionBtn>
+                <CheckCircle2 className="h-3.5 w-3.5" /> Mark Refunded
+              </button>
             </div>
-          </section>
-
-          <section>
-            <h3 className="mb-2 text-[11px] uppercase tracking-widest text-brand-charcoal/50">
-              Admin Notes
-            </h3>
-            <textarea
-              rows={3}
-              className={inputCls}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-            <button
-              onClick={() => onPatch({ admin_notes: notes })}
-              disabled={busy}
-              className="mt-2 border border-brand-champagne px-4 py-2 text-xs tracking-widest hover:border-brand-gold disabled:opacity-50"
-            >
-              SAVE NOTES
-            </button>
-          </section>
-
-          <section>
-            <h3 className="mb-2 text-[11px] uppercase tracking-widest text-brand-charcoal/50">
-              History
-            </h3>
-            <ul className="space-y-1 text-xs text-brand-charcoal/60">
-              {order.status_history.map((h, i) => (
-                <li key={i}>
-                  {formatDateTime(h.timestamp)} — {h.status.replace('_', ' ')}
-                  {h.note ? ` (${h.note})` : ''}
-                </li>
-              ))}
-            </ul>
-          </section>
+          </div>
 
           <button
+            type="button"
             onClick={() => {
-              if (window.confirm('Delete this order permanently?')) onPatch({ delete: true });
+              if (window.confirm('Delete this order permanently?'))
+                onPatch({ delete: true });
             }}
             disabled={busy}
-            className="inline-flex items-center gap-2 border border-red-200 px-4 py-2 text-xs tracking-widest text-red-600 hover:bg-red-50 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50"
           >
-            <Trash2 className="h-3.5 w-3.5" /> DELETE ORDER
+            <Trash2 className="h-3.5 w-3.5" /> Delete Order
           </button>
         </div>
       </div>
     </div>
-  );
-}
-
-function ActionBtn({
-  children,
-  onClick,
-  busy,
-  icon: Icon,
-  danger,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  busy: boolean;
-  icon: React.ComponentType<{ className?: string }>;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={busy}
-      className={`inline-flex items-center gap-2 border px-3 py-2 text-xs tracking-widest transition disabled:opacity-50 ${
-        danger
-          ? 'border-red-200 text-red-600 hover:bg-red-50'
-          : 'border-brand-champagne hover:border-brand-gold'
-      }`}
-    >
-      <Icon className="h-3.5 w-3.5" />
-      {children}
-    </button>
   );
 }

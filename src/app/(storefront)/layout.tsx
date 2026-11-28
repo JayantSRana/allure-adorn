@@ -1,6 +1,7 @@
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import FloatingWhatsApp from '@/components/layout/FloatingWhatsApp';
+import MobileBottomNav from '@/components/layout/MobileBottomNav';
 import { CartProvider } from '@/lib/cart-context';
 import { WishlistProvider } from '@/lib/wishlist-context';
 import CartDrawer from '@/components/store/CartDrawer';
@@ -34,10 +35,11 @@ export default async function StorefrontLayout({
     <WishlistProvider>
       <CartProvider>
         <Header announcement={announcement} />
-        <main className="min-h-[60vh]">{children}</main>
+        <main className="min-h-[65vh] pb-16 lg:pb-0">{children}</main>
         <Footer />
         <CartDrawer freeShippingThreshold={threshold} />
         <FloatingWhatsApp phone={whatsapp} />
+        <MobileBottomNav />
       </CartProvider>
     </WishlistProvider>
   );

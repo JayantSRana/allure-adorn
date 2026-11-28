@@ -1,17 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Image from 'next/image';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import { HeroSlideItem } from '@/types';
 import { DiamondMotif } from '@/components/store/DiamondMotif';
+import SafeImage from '@/components/ui/SafeImage';
 
 type Slide = Omit<HeroSlideItem, 'id'> & { id?: string };
 
 export default function HeroSlideshow({ slides }: { slides: Slide[] }) {
   const activeSlides = slides.filter((s) => s.is_active !== false);
   const [i, setI] = useState(0);
+  const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
     if (activeSlides.length <= 1) return;
@@ -36,18 +37,32 @@ export default function HeroSlideshow({ slides }: { slides: Slide[] }) {
   const next = () => setI((n) => (n + 1) % activeSlides.length);
 
   return (
-    <section className="group relative h-[82vh] min-h-[540px] w-full overflow-hidden bg-brand-charcoal">
+    <section
+      onTouchStart={(e) => {
+        touchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartX.current === null) return;
+        const delta = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
+        if (Math.abs(delta) > 45) {
+          if (delta < 0) next();
+          else prev();
+        }
+        touchStartX.current = null;
+      }}
+      className="group relative h-[76vh] min-h-[500px] w-full overflow-hidden bg-brand-charcoal sm:h-[84vh] sm:min-h-[580px]"
+    >
       {activeSlides.map((s, idx) => {
         const isCurrent = idx === safeIndex;
         return (
           <div
             key={(s.id || s.image) + idx}
-            className={`absolute inset-0 transition-opacity duration-[1400ms] ease-in-out ${
+            className={`absolute inset-0 transition-opacity duration-[1200ms] ease-in-out ${
               isCurrent ? 'opacity-100' : 'opacity-0'
             }`}
             aria-hidden={!isCurrent}
           >
-            <Image
+            <SafeImage
               src={s.image}
               alt={s.headline}
               fill
@@ -57,20 +72,19 @@ export default function HeroSlideshow({ slides }: { slides: Slide[] }) {
                 isCurrent ? 'scale-105' : 'scale-100'
               }`}
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-brand-charcoal/70 via-brand-charcoal/35 to-transparent" />
-            <div className="absolute inset-0 bg-gradient-to-t from-brand-charcoal/50 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-brand-charcoal/85 via-brand-charcoal/40 to-brand-charcoal/20 sm:bg-gradient-to-r sm:from-brand-charcoal/75 sm:via-brand-charcoal/35 sm:to-transparent" />
           </div>
         );
       })}
 
-      {/* Prev / Next Navigation Arrows */}
+      {/* Desktop Prev / Next Arrows */}
       {activeSlides.length > 1 ? (
         <>
           <button
             type="button"
             onClick={prev}
             aria-label="Previous slide"
-            className="absolute left-4 top-1/2 z-20 hidden -translate-y-1/2 border border-white/25 bg-brand-charcoal/30 p-3 text-white/80 backdrop-blur-xs transition hover:border-brand-gold hover:bg-brand-burgundy hover:text-white md:flex"
+            className="absolute left-5 top-1/2 z-20 hidden -translate-y-1/2 border border-white/25 bg-brand-charcoal/35 p-3 text-white/85 backdrop-blur-xs transition hover:border-brand-gold hover:bg-brand-burgundy md:flex"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -78,47 +92,49 @@ export default function HeroSlideshow({ slides }: { slides: Slide[] }) {
             type="button"
             onClick={next}
             aria-label="Next slide"
-            className="absolute right-4 top-1/2 z-20 hidden -translate-y-1/2 border border-white/25 bg-brand-charcoal/30 p-3 text-white/80 backdrop-blur-xs transition hover:border-brand-gold hover:bg-brand-burgundy hover:text-white md:flex"
+            className="absolute right-5 top-1/2 z-20 hidden -translate-y-1/2 border border-white/25 bg-brand-charcoal/35 p-3 text-white/85 backdrop-blur-xs transition hover:border-brand-gold hover:bg-brand-burgundy md:flex"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
         </>
       ) : null}
 
-      <div className="relative z-10 mx-auto flex h-full max-w-7xl items-center px-4 sm:px-6 lg:px-8">
+      {/* Content */}
+      <div className="relative z-10 mx-auto flex h-full max-w-7xl items-end px-4 pb-16 sm:items-center sm:px-6 sm:pb-0 lg:px-8">
         <div className="max-w-2xl text-white">
-          <div className="mb-3 flex items-center gap-3">
-            <DiamondMotif count={3} className="text-xs" />
+          <div className="mb-3 inline-flex items-center gap-2.5 border border-brand-gold/40 bg-brand-charcoal/35 px-3.5 py-1.5 backdrop-blur-xs">
+            <DiamondMotif count={2} className="text-[10px]" />
             {slide.eyebrow ? (
-              <p className="text-[11px] uppercase tracking-[0.42em] text-brand-gold">
+              <span className="text-[10px] uppercase tracking-[0.35em] text-brand-gold sm:text-[11px]">
                 {slide.eyebrow}
-              </p>
+              </span>
             ) : null}
           </div>
 
-          <h1 className="font-serif text-4xl font-light leading-[1.12] tracking-wide sm:text-6xl lg:text-[64px]">
+          <h1 className="text-balance font-serif text-3xl font-light leading-[1.12] tracking-wide sm:text-5xl lg:text-[62px]">
             {slide.headline}
           </h1>
 
           {slide.sub ? (
-            <p className="mt-5 max-w-lg text-sm leading-relaxed text-white/85 sm:text-base">
+            <p className="mt-3.5 max-w-lg text-xs leading-relaxed text-white/85 sm:mt-5 sm:text-base">
               {slide.sub}
             </p>
           ) : null}
 
-          <div className="mt-9 flex flex-wrap gap-4">
+          <div className="mt-6 flex flex-wrap gap-3 sm:mt-9 sm:gap-4">
             {primaryText ? (
               <Link
                 href={primaryHref}
-                className="border border-brand-burgundy bg-brand-burgundy px-9 py-4 text-xs tracking-[0.22em] text-white shadow-lg transition duration-300 hover:border-brand-gold hover:bg-brand-charcoal"
+                className="inline-flex flex-1 items-center justify-center gap-2 border border-brand-burgundy bg-brand-burgundy px-6 py-3.5 text-[11px] font-medium uppercase tracking-[0.2em] text-white shadow-lg transition duration-300 hover:border-brand-gold hover:bg-brand-charcoal sm:flex-none sm:px-9 sm:py-4 sm:text-xs"
               >
-                {primaryText}
+                <span>{primaryText}</span>
+                <ArrowRight className="h-3.5 w-3.5 text-brand-gold" />
               </Link>
             ) : null}
             {secondaryText ? (
               <Link
                 href={secondaryHref}
-                className="border border-white/75 bg-white/5 px-9 py-4 text-xs tracking-[0.22em] text-white backdrop-blur-xs transition duration-300 hover:border-white hover:bg-white hover:text-brand-charcoal"
+                className="inline-flex flex-1 items-center justify-center border border-white/75 bg-white/10 px-6 py-3.5 text-[11px] font-medium uppercase tracking-[0.2em] text-white backdrop-blur-xs transition duration-300 hover:bg-white hover:text-brand-charcoal sm:flex-none sm:px-9 sm:py-4 sm:text-xs"
               >
                 {secondaryText}
               </Link>
@@ -127,9 +143,9 @@ export default function HeroSlideshow({ slides }: { slides: Slide[] }) {
         </div>
       </div>
 
-      {/* Slide Indicators */}
+      {/* Slide Dots */}
       {activeSlides.length > 1 ? (
-        <div className="absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2.5">
+        <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 sm:bottom-7">
           {activeSlides.map((_, idx) => (
             <button
               key={idx}
@@ -138,7 +154,7 @@ export default function HeroSlideshow({ slides }: { slides: Slide[] }) {
               className={`h-1.5 transition-all duration-500 ${
                 idx === safeIndex
                   ? 'w-10 bg-brand-gold'
-                  : 'w-4 bg-white/45 hover:bg-white/80'
+                  : 'w-3 bg-white/45 hover:bg-white/80'
               }`}
             />
           ))}

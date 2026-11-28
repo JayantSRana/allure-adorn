@@ -1,15 +1,11 @@
 import { NextResponse } from 'next/server';
-import { ensureDatabase, writeDatabase } from '@/lib/db';
+import { ensureDatabase, mutateDatabase } from '@/lib/db';
 import { adminGuard } from '@/lib/admin-auth';
 import { broadcast } from '@/lib/realtime';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/**
- * Auto-verifies a review against paid orders by matching the reviewer's
- * phone number. Only a paid order ever marks a review verified.
- */
 function phoneHasPaidOrder(
   db: Awaited<ReturnType<typeof ensureDatabase>>,
   phone: string,
@@ -28,19 +24,25 @@ export async function PATCH(
   const guard = adminGuard();
   if (guard) return guard;
   const body = await req.json();
-  const db = await ensureDatabase();
-  const review = db.reviews.find((r) => r.id === params.id);
-  if (!review) return NextResponse.json({ error: 'Review not found' }, { status: 404 });
 
-  if (body.action === 'reverify') {
-    review.is_verified_purchase = phoneHasPaidOrder(db, review.customer_phone);
-  }
-  if (typeof body.is_approved === 'boolean') review.is_approved = body.is_approved;
-  if (typeof body.is_verified_purchase === 'boolean') {
-    review.is_verified_purchase = body.is_verified_purchase;
+  const review = await mutateDatabase((db) => {
+    const found = db.reviews.find((r) => r.id === params.id);
+    if (!found) return null;
+
+    if (body.action === 'reverify') {
+      found.is_verified_purchase = phoneHasPaidOrder(db, found.customer_phone);
+    }
+    if (typeof body.is_approved === 'boolean') found.is_approved = body.is_approved;
+    if (typeof body.is_verified_purchase === 'boolean') {
+      found.is_verified_purchase = body.is_verified_purchase;
+    }
+    return found;
+  });
+
+  if (!review) {
+    return NextResponse.json({ error: 'Review not found' }, { status: 404 });
   }
 
-  await writeDatabase(db);
   broadcast('REVIEW_ADDED', { id: review.id });
   return NextResponse.json({ review });
 }
@@ -51,11 +53,18 @@ export async function DELETE(
 ) {
   const guard = adminGuard();
   if (guard) return guard;
-  const db = await ensureDatabase();
-  const idx = db.reviews.findIndex((r) => r.id === params.id);
-  if (idx < 0) return NextResponse.json({ error: 'Review not found' }, { status: 404 });
-  db.reviews.splice(idx, 1);
-  await writeDatabase(db);
+
+  const deleted = await mutateDatabase((db) => {
+    const idx = db.reviews.findIndex((r) => r.id === params.id);
+    if (idx < 0) return false;
+    db.reviews.splice(idx, 1);
+    return true;
+  });
+
+  if (!deleted) {
+    return NextResponse.json({ error: 'Review not found' }, { status: 404 });
+  }
+
   broadcast('REVIEW_ADDED', { id: params.id });
   return NextResponse.json({ success: true });
 }

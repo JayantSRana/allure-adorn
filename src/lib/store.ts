@@ -1,4 +1,5 @@
 import { ensureDatabase } from './db';
+import { autoSyncFromSheetsIfDue } from './sheets';
 import {
   Product,
   Collection,
@@ -22,6 +23,7 @@ export function collectionSlug(c: Collection): string {
 }
 
 export async function getActiveProducts(): Promise<Product[]> {
+  await autoSyncFromSheetsIfDue();
   const db = await ensureDatabase();
   return db.products.filter((p) => p.is_active);
 }
@@ -183,6 +185,7 @@ export async function getHomepageReviews(limit = 4): Promise<Review[]> {
 export async function getOrderByNumberOrId(
   key: string,
 ): Promise<Order | null> {
+  await autoSyncFromSheetsIfDue();
   const db = await ensureDatabase();
   const k = key.trim();
   return (

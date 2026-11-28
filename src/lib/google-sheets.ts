@@ -404,3 +404,41 @@ export async function syncInquiriesToSheet(
 
   return { rowsUpdated: messageRows.length + subscriberRows.length };
 }
+
+/**
+ * Reads all rows from a specific tab in the connected Google Spreadsheet via OAuth.
+ */
+export async function readSheetTabValues(
+  accessToken: string,
+  spreadsheetId: string,
+  tabName: string,
+): Promise<string[][]> {
+  const cleanId = extractSpreadsheetId(spreadsheetId);
+  const res = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${cleanId}/values/${encodeURIComponent(
+      tabName,
+    )}!A1:Z2000`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      cache: 'no-store',
+    },
+  );
+  if (!res.ok) {
+    return [];
+  }
+  const data = (await res.json()) as { values?: unknown[][] };
+  return (data.values || []).map((row) => row.map((c) => String(c ?? '')));
+}
+
+export async function pullFromGoogleSpreadsheet(
+  accessToken: string,
+  spreadsheetId: string,
+): Promise<{ orders: string[][]; inventory: string[][] }> {
+  const [orders, inventory] = await Promise.all([
+    readSheetTabValues(accessToken, spreadsheetId, SHEETS_TABS.ORDERS),
+    readSheetTabValues(accessToken, spreadsheetId, SHEETS_TABS.INVENTORY),
+  ]);
+  return { orders, inventory };
+}

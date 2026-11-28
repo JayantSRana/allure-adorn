@@ -5,7 +5,7 @@ import { isAdminAuthed } from '@/lib/admin-auth';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Admin | Allure Adorn',
+  title: 'Admin Studio | Allure Adorn',
   robots: { index: false, follow: false },
 };
 
@@ -21,7 +21,9 @@ export default function AdminLayout({
   return (
     <div className="flex min-h-screen flex-col bg-brand-ivory lg:flex-row">
       <AdminNav />
-      <main className="flex-1 overflow-x-hidden p-5 sm:p-8">{children}</main>
+      <main className="flex-1 overflow-x-hidden px-4 pb-24 pt-5 sm:px-6 lg:p-8">
+        <div className="mx-auto max-w-6xl">{children}</div>
+      </main>
     </div>
   );
 }

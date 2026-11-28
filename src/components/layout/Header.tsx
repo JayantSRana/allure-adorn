@@ -1,13 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   ShoppingBag,
   Heart,
   Search,
-  User,
+  Package,
   Menu,
   X,
   ChevronDown,
@@ -18,6 +17,7 @@ import { useState } from 'react';
 import { useCart } from '@/lib/cart-context';
 import { useWishlist } from '@/lib/wishlist-context';
 import { DiamondMotif } from '@/components/store/DiamondMotif';
+import SafeImage from '@/components/ui/SafeImage';
 
 const MEGA = [
   {
@@ -82,31 +82,41 @@ export default function Header({
   return (
     <>
       {announcement ? (
-        <div className="border-b border-white/10 bg-brand-burgundy px-4 py-2 text-center text-[10px] uppercase tracking-[0.25em] text-brand-ivory sm:text-[11px]">
-          <span>{announcement}</span>
+        <div className="border-b border-white/10 bg-brand-burgundy px-3 py-2 text-center text-[10px] uppercase tracking-[0.2em] text-brand-ivory sm:text-[11px] sm:tracking-[0.25em]">
+          <span className="line-clamp-1">{announcement}</span>
         </div>
       ) : null}
 
-      <header className="sticky top-0 z-50 border-b border-brand-champagne/90 bg-brand-ivory/95 shadow-[0_4px_24px_-12px_rgba(23,23,23,0.06)] backdrop-blur-md">
+      <header className="sticky top-0 z-50 border-b border-brand-champagne/90 bg-brand-ivory/95 shadow-[0_4px_24px_-12px_rgba(23,23,23,0.08)] backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex h-20 items-center justify-between">
-            {/* Left (Mobile Hamburger) */}
-            <div className="flex items-center gap-3 lg:hidden">
+          <div className="flex h-16 items-center justify-between sm:h-20">
+            {/* Left (Mobile Hamburger + Search) */}
+            <div className="flex items-center gap-2 lg:hidden">
               <button
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open menu"
-                className="p-1 text-brand-charcoal transition hover:text-brand-burgundy"
+                className="rounded-md p-1.5 text-brand-charcoal transition hover:text-brand-burgundy"
               >
                 <Menu className="h-5 w-5" />
+              </button>
+              <button
+                aria-label="Search"
+                onClick={() => setSearchOpen((s) => !s)}
+                className="rounded-md p-1.5 text-brand-charcoal transition hover:text-brand-burgundy"
+              >
+                <Search className="h-5 w-5" />
               </button>
             </div>
 
             {/* Brand Logo */}
-            <Link href="/" className="group flex shrink-0 flex-col items-center lg:items-start">
-              <span className="font-serif text-xl tracking-[0.28em] text-brand-charcoal transition-colors group-hover:text-brand-burgundy sm:text-2xl">
+            <Link
+              href="/"
+              className="group flex shrink-0 flex-col items-center lg:items-start"
+            >
+              <span className="font-serif text-lg tracking-[0.24em] text-brand-charcoal transition-colors group-hover:text-brand-burgundy sm:text-2xl sm:tracking-[0.28em]">
                 ALLURE ADORN
               </span>
-              <span className="hidden items-center gap-1.5 text-[8px] uppercase tracking-[0.38em] text-brand-gold sm:flex">
+              <span className="flex items-center gap-1.5 text-[7px] uppercase tracking-[0.34em] text-brand-gold sm:text-[8px]">
                 <span>◆</span> Jewellery &amp; Home <span>◆</span>
               </span>
             </Link>
@@ -156,13 +166,12 @@ export default function Header({
                         </div>
                       ))}
 
-                      {/* Editorial Spotlight inside Mega Menu */}
                       <Link
                         href="/collections/the-allure-edit"
                         onClick={() => setMegaOpen(false)}
                         className="group relative aspect-[4/5] overflow-hidden bg-brand-champagne"
                       >
-                        <Image
+                        <SafeImage
                           src="/editorial/editorial-2.jpg"
                           alt="The Allure Edit"
                           fill
@@ -201,22 +210,22 @@ export default function Header({
             </nav>
 
             {/* Right Icons */}
-            <div className="flex items-center gap-4 sm:gap-5">
+            <div className="flex items-center gap-2 sm:gap-4">
               <button
                 aria-label="Search"
                 onClick={() => setSearchOpen((s) => !s)}
-                className="p-1 text-brand-charcoal transition hover:text-brand-burgundy"
+                className="hidden p-1.5 text-brand-charcoal transition hover:text-brand-burgundy lg:block"
               >
                 <Search className="h-5 w-5" />
               </button>
               <Link
                 href="/wishlist"
                 aria-label="Wishlist"
-                className="relative hidden p-1 text-brand-charcoal transition hover:text-brand-burgundy sm:block"
+                className="relative p-1.5 text-brand-charcoal transition hover:text-brand-burgundy"
               >
                 <Heart className="h-5 w-5" />
                 {wishHydrated && wishCount > 0 ? (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-brand-burgundy text-[10px] font-medium text-white">
+                  <span className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-brand-burgundy text-[9px] font-semibold text-white">
                     {wishCount}
                   </span>
                 ) : null}
@@ -225,18 +234,18 @@ export default function Header({
                 href="/track"
                 aria-label="Track orders"
                 title="Track Order"
-                className="hidden p-1 text-brand-charcoal transition hover:text-brand-burgundy sm:block"
+                className="hidden p-1.5 text-brand-charcoal transition hover:text-brand-burgundy sm:block"
               >
-                <User className="h-5 w-5" />
+                <Package className="h-5 w-5" />
               </Link>
               <button
                 onClick={openCart}
                 aria-label="Open cart"
-                className="relative p-1 text-brand-charcoal transition hover:text-brand-burgundy"
+                className="relative p-1.5 text-brand-charcoal transition hover:text-brand-burgundy"
               >
                 <ShoppingBag className="h-5 w-5" />
                 {hydrated && count > 0 ? (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-brand-burgundy text-[10px] font-medium text-white">
+                  <span className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-brand-burgundy text-[9px] font-semibold text-white">
                     {count}
                   </span>
                 ) : null}
@@ -244,15 +253,15 @@ export default function Header({
             </div>
           </div>
 
-          {/* Expandable Search Bar with Quick Suggestions */}
+          {/* Expandable Search Bar */}
           {searchOpen ? (
-            <div className="border-t border-brand-champagne py-4">
+            <div className="border-t border-brand-champagne py-3.5">
               <form onSubmit={submitSearch} className="relative">
                 <input
                   autoFocus
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="Search kundan earrings, glass bangles, scented candles…"
+                  placeholder="Search kundan earrings, glass bangles, candles…"
                   aria-label="Search products"
                   className="w-full border border-brand-champagne bg-white py-3 pl-4 pr-24 text-sm outline-none transition focus:border-brand-burgundy"
                 />
@@ -263,8 +272,8 @@ export default function Header({
                   Search
                 </button>
               </form>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
-                <span className="flex items-center gap-1 text-[10px] uppercase tracking-widest text-brand-gold">
+              <div className="no-scrollbar mt-2.5 flex items-center gap-2 overflow-x-auto text-xs">
+                <span className="flex shrink-0 items-center gap-1 text-[10px] uppercase tracking-widest text-brand-gold">
                   <Sparkles className="h-3 w-3" /> Popular:
                 </span>
                 {QUICK_SEARCH_TAGS.map((tag) => (
@@ -275,7 +284,7 @@ export default function Header({
                       router.push(`/shop?q=${encodeURIComponent(tag)}`);
                       setSearchOpen(false);
                     }}
-                    className="border border-brand-champagne bg-white/70 px-2.5 py-0.5 text-[11px] text-brand-charcoal/70 transition hover:border-brand-gold hover:text-brand-burgundy"
+                    className="shrink-0 border border-brand-champagne bg-white/80 px-2.5 py-0.5 text-[11px] text-brand-charcoal/70 transition hover:border-brand-gold hover:text-brand-burgundy"
                   >
                     {tag}
                   </button>
@@ -295,7 +304,7 @@ export default function Header({
       >
         <div
           onClick={() => setMobileOpen(false)}
-          className={`absolute inset-0 bg-brand-charcoal/45 backdrop-blur-xs transition-opacity ${
+          className={`absolute inset-0 bg-brand-charcoal/50 backdrop-blur-xs transition-opacity ${
             mobileOpen ? 'opacity-100' : 'opacity-0'
           }`}
         />
@@ -323,27 +332,28 @@ export default function Header({
               </button>
             </div>
 
-            <nav className="mt-6 space-y-4">
+            <nav className="mt-6 space-y-3.5">
               {[
                 { href: '/', label: 'Home' },
-                { href: '/shop', label: 'Shop All' },
+                { href: '/shop', label: 'Shop All Boutique' },
                 { href: '/shop?filter=new', label: 'New Arrivals' },
+                { href: '/shop?filter=anti-tarnish', label: 'Anti-Tarnish Edit' },
                 { href: '/bangles', label: 'Signature Bangles' },
                 { href: '/home-decor', label: 'Navira Home Decor' },
                 {
                   href: '/wishlist',
-                  label: `Wishlist${wishHydrated && wishCount > 0 ? ` (${wishCount})` : ''}`,
+                  label: `Saved Wishlist${wishHydrated && wishCount > 0 ? ` (${wishCount})` : ''}`,
                 },
-                { href: '/track', label: 'Track Order' },
+                { href: '/track', label: 'Track My Order' },
                 { href: '/about', label: 'Our Story' },
-                { href: '/contact', label: 'Contact Us' },
+                { href: '/contact', label: 'Contact & Studio' },
                 { href: '/faqs', label: 'FAQs' },
               ].map((l) => (
                 <Link
                   key={l.href}
                   href={l.href}
                   onClick={() => setMobileOpen(false)}
-                  className="flex items-center justify-between border-b border-brand-champagne pb-3 text-xs uppercase tracking-[0.2em] text-brand-charcoal hover:text-brand-burgundy"
+                  className="flex items-center justify-between border-b border-brand-champagne pb-3 text-xs uppercase tracking-[0.18em] text-brand-charcoal hover:text-brand-burgundy"
                 >
                   <span>{l.label}</span>
                   <ArrowRight className="h-3.5 w-3.5 text-brand-gold" />
@@ -353,9 +363,13 @@ export default function Header({
           </div>
 
           <div className="mt-8 border-t border-brand-champagne pt-4 text-center">
-            <p className="text-[10px] uppercase tracking-[0.25em] text-brand-gold">
-              Quiet Luxury · Handpicked
-            </p>
+            <Link
+              href="/admin"
+              onClick={() => setMobileOpen(false)}
+              className="inline-block text-[10px] uppercase tracking-[0.25em] text-brand-charcoal/45 hover:text-brand-burgundy"
+            >
+              Boutique Admin Studio →
+            </Link>
           </div>
         </div>
       </div>
