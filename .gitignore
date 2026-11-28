@@ -36,3 +36,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local runtime caches & cloud config secrets
+/data/db.json
+/data/upstash-config.json
+/data/media/
+/public/uploads/
